@@ -13,8 +13,13 @@ sys.path.insert(0, str(PROJECT))
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-# One command injection finding, so this makes a single API call.
-SNIPPET = 'import os\nhost = input("host: ")\nos.system(f"ping -c 1 {host}")\n'
+# Two findings, so this exercises the parallel AI path too.
+SNIPPET = (
+    'import os\n'
+    'host = input("host: ")\n'
+    'os.system(f"ping -c 1 {host}")\n'
+    'password = "admin123"\n'
+)
 
 at = AppTest.from_file(str(PROJECT / "app.py"), default_timeout=120)
 at.run()
@@ -33,10 +38,12 @@ assert not at.exception, at.exception
 
 results = at.session_state["ai_results"]
 print("AI results:", len(results))
-first = results[0]
-print("verdict:", first["verdict"], "| confidence:", first["confidence"])
-assert first["error"] is None, first["error"]
-assert first["explanation"]
-assert first["fixed_code"]
+assert len(results) == 2
+for index in range(2):
+    answer = results[index]
+    print(index, "verdict:", answer["verdict"], "| confidence:", answer["confidence"])
+    assert answer["error"] is None, answer["error"]
+    assert answer["explanation"]
+    assert answer["fixed_code"]
 
 print("AI E2E TEST OK")

@@ -29,14 +29,20 @@ SYSTEM_PROMPT = (
 )
 
 
+_client = None
+
+
 def _get_client():
-    """Create the OpenAI client for the SubQ API."""
+    """Create the OpenAI client for the SubQ API (once per process)."""
+    global _client
     api_key = os.getenv("SUBQ_API_KEY")
     if not api_key:
         raise RuntimeError(
             "SUBQ_API_KEY is not set. Export it or put it in a .env file."
         )
-    return OpenAI(api_key=api_key, base_url=BASE_URL)
+    if _client is None:
+        _client = OpenAI(api_key=api_key, base_url=BASE_URL)
+    return _client
 
 
 def _parse_response(text):

@@ -21,6 +21,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -40,6 +42,7 @@ load_dotenv()
 # Folders we never want to scan inside a cloned repository.
 SKIP_FOLDERS = {".git", "node_modules", "venv", ".venv", "dist", "build", "__pycache__"}
 MAX_REPO_FILES = 100
+MAX_AI_WORKERS = 4  # parallel SubQ calls
 
 # ---------------------------------------------------------------------------
 # Page setup
@@ -552,13 +555,22 @@ with tab_fixes:
             else:
                 results = {}
                 progress = st.progress(0.0, text="Calling SubQ...")
-                for index, finding in enumerate(findings):
-                    context = build_context(finding, st.session_state.file_contents)
-                    results[index] = explain_and_fix(finding, context)
-                    progress.progress(
-                        (index + 1) / len(findings),
-                        text=f"Explained {index + 1} of {len(findings)}",
-                    )
+                # The API calls are network bound, so run a few in parallel.
+                with ThreadPoolExecutor(max_workers=MAX_AI_WORKERS) as pool:
+                    futures = {
+                        pool.submit(
+                            explain_and_fix,
+                            finding,
+                            build_context(finding, st.session_state.file_contents),
+                        ): index
+                        for index, finding in enumerate(findings)
+                    }
+                    for done, future in enumerate(as_completed(futures), start=1):
+                        results[futures[future]] = future.result()
+                        progress.progress(
+                            done / len(findings),
+                            text=f"Explained {done} of {len(findings)}",
+                        )
                 st.session_state.ai_results = results
                 progress.empty()
 
