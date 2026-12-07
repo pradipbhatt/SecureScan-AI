@@ -34,7 +34,7 @@ assert len(findings) >= 4, "expected at least 4 findings"
 # 3. The results tab should show the four metrics and the download button.
 print("metrics:", [(m.label, m.value) for m in at.metric])
 assert len(at.metric) == 4
-assert len(at.get("download_button")) == 1
+assert len(at.get("download_button")) == 2
 
 # 4. AI-code mode adds the stricter rules.
 at.checkbox[0].check().run()

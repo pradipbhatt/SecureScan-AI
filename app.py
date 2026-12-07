@@ -25,7 +25,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from ai_explainer import build_context, explain_and_fix
-from scanner import calculate_score, scan_code, scan_dependencies
+from scanner import build_sarif, calculate_score, scan_code, scan_dependencies
 
 # Read a .env file from the project folder, if one exists. The SubQ key can
 # also come from the shell environment (SUBQ_API_KEY).
@@ -470,12 +470,23 @@ with tab_results:
                 "not confident, so check them by hand."
             )
 
-        st.download_button(
-            "⬇️ Download report (.txt)",
-            data=build_report(findings, score, st.session_state.ai_results),
-            file_name="securescan-report.txt",
-            mime="text/plain",
-        )
+        report_column, sarif_column = st.columns(2)
+        with report_column:
+            st.download_button(
+                "⬇️ Download report (.txt)",
+                data=build_report(findings, score, st.session_state.ai_results),
+                file_name="securescan-report.txt",
+                mime="text/plain",
+                use_container_width=True,
+            )
+        with sarif_column:
+            st.download_button(
+                "⬇️ Download SARIF (.sarif)",
+                data=build_sarif(findings, st.session_state.ai_results),
+                file_name="securescan-report.sarif",
+                mime="application/json",
+                use_container_width=True,
+            )
 
         st.divider()
         for index, finding in enumerate(findings):
