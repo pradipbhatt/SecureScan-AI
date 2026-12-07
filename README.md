@@ -49,12 +49,12 @@ Sources: Snyk 92/100, Semgrep 87/100, CodeQL 84/100 on AI-generated code, in 202
 - Add GitHub URL input, clone to a temp folder, scan all .py and .js files, not just one file.
 - Use the 4M context to send the whole call chain at once, for example user input, through a helper function, into a SQL query, so we can trace taint across files, like CodeQL, but in seconds, not 10 to 60 minutes.
 - Add AI-code mode: a toggle, "This code was written by AI", which turns on stricter rules for common AI mistakes, like hardcoded secrets, insecure defaults, and missing validation.
-- Add secrets scan, with high-entropy string check, and dependency scan, with pip-audit style check for requirements.txt.
+- Add secrets scan, with high-entropy string check, and dependency scan for requirements.txt, poetry.lock and package-lock.json, checked against the OSV database.
 - Result: one report that covers code, secrets, and dependencies, for a whole repo.
 
 ### Phase 4, Mentor mode and report, commits 36-40, today
 - Mentor mode: for each finding, add a short story, "What would an attacker do here?", a before and after code block, and a 2-line quiz, "How would you fix this next time?"
-- Report: download as a text file, with overall score, counts by severity, and all findings, so a student, a professor, or a client can read it without opening the app.
+- Report: download as a text file, with overall score, counts by severity, and all findings, so a student, a professor, or a client can read it without opening the app. The Results page also has a Download SARIF button: SARIF 2.1.0 is the JSON format used by GitHub code scanning, CI tools and IDEs.
 - Demo: test_vulnerable.py must find at least 4 out of 5, with correct severity and confidence.
 
 ### What makes us unique, in one paragraph
@@ -71,7 +71,7 @@ No other free student scanner does all of these together: AI-generated code focu
 
 ## How it works
 
-- Page 1, upload: upload a .py or .js file, or paste code in a text box, or paste a GitHub repo URL, then click Scan.
+- Page 1, upload: upload a .py or .js file, or paste code in a text box, or enter a GitHub repo URL (or a username, to pick from that person's public repos), then click Scan.
 - Page 2, results: show a list of findings, with severity colour, red for High, orange for Medium, yellow for Low, line number, confidence, and explanation.
 - Page 3, fix: for each finding, show the original code and the fixed code, side by side, with a Copy button.
 - Top of results: show overall score, number of High, Medium, Low findings, and a Download Report button.
