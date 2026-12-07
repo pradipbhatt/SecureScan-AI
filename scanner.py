@@ -312,6 +312,17 @@ AI_MODE_RULES = [
 ]
 
 
+# Compile every regex once at import. Matching the same patterns against
+# thousands of lines is the hot loop of the scanner, so this saves work.
+COMPILED_PATTERNS = {
+    rule["id"]: {
+        language: [re.compile(pattern) for pattern in patterns]
+        for language, patterns in rule["patterns"].items()
+    }
+    for rule in RULES + AI_MODE_RULES
+}
+
+
 def _entropy(text):
     """Shannon entropy of a string, in bits per character."""
     if not text:
@@ -434,8 +445,8 @@ def scan_code(code, language, ai_mode=False):
             continue
 
         for rule in rules:
-            for pattern in rule["patterns"].get(language, []):
-                if re.search(pattern, line):
+            for pattern in COMPILED_PATTERNS[rule["id"]].get(language, []):
+                if pattern.search(line):
                     findings.append(_make_finding(rule, line_number, stripped))
                     break  # one finding per rule per line
 
