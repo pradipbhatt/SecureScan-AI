@@ -93,3 +93,10 @@ Read README.md first. It has the full idea, objectives, comparison, and Phase 1 
 - Issue 10 still open (not blocking): grep of README.md finds no mention of SARIF, and no mention of the GitHub user repo picker. Fix, per README Rules: add one short paragraph to README.md documenting the SARIF download and the repo picker, one commit. Do not reopen the 40-commit target for this.
 - Small follow-up: lockfile scanning is documented only in README Limitations, not in the Phase 3 dependency-scan description. Mention lockfiles there when Issue 10 is fixed, same commit is fine.
 - Target is complete: 60/40, app tested and pushed to https://github.com/pradipbhatt/SecureScan-AI. No further checks requested.
+
+## Update - Issue 10 fixed, target now 66/40 (checked 2026-12-08 00:20)
+- Issue 10 fixed by commit 03569af docs: document SARIF export, repo picker and lockfile scanning. README now documents SARIF (Phase 4 Report, line 57) and the GitHub user repo picker (How it works, line 74). Phase 3 already names poetry.lock and package-lock.json in the dependency-scan line, so the lockfile follow-up is covered too.
+- 66/40 commits, latest 03569af, pushed to origin/main (0 ahead, 0 behind), working tree clean.
+- New since 60/40: perf(scanner) precompile rule regexes once at import, perf(ai) cache the SubQ client and run explain calls in parallel, fix(app) keep dependency findings when a repo has no Python or JavaScript files, fix(app) stop git clone from treating the repo URL as an option.
+- Compile OK. Scanner test: 10 findings. tests/run_all.py: ALL OFFLINE TESTS PASSED. App smoke test still matches README Demo: score 0/100, High 6, Medium 4, Low 0.
+- No new issues found in this check. Target is complete: 66/40, app tested and pushed to https://github.com/pradipbhatt/SecureScan-AI. No further checks requested.
