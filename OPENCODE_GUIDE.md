@@ -85,3 +85,11 @@ Read README.md first. It has the full idea, objectives, comparison, and Phase 1 
 - README Phase 4 Report says only "download as a text file", and the GitHub section says only "paste a GitHub repo URL". Neither new feature is documented.
 - Fix, per README Rules ("do not add extra features not in README"): add one short paragraph to README.md documenting the SARIF download (what SARIF is, where the button is) and the repo picker, one commit. Do not remove the features, they are tested and working. Do not reopen the 40-commit target for this.
 - Status: not blocking. Target of 40 commits already exceeded and pushed.
+
+## Update - Target now 60/40, Issue 10 still open (checked 2026-12-07 23:22)
+- 60/40 commits, latest 9042d6a docs: update README limitations for lockfiles and secrets, pushed to origin/main (0 ahead, 0 behind), working tree clean.
+- New since 55/40: lockfile scanning (commits 8a89621, e4d1797, 979881a, scan poetry.lock and package-lock.json against OSV) and secrets threshold work. README Limitations now documents lockfiles (line 144) and the secrets threshold.
+- Compile OK. Scanner test: 10 findings. tests/run_all.py: ALL OFFLINE TESTS PASSED. App smoke test matches README Demo exactly: score 0/100, High 6, Medium 4, Low 0.
+- Issue 10 still open (not blocking): grep of README.md finds no mention of SARIF, and no mention of the GitHub user repo picker. Fix, per README Rules: add one short paragraph to README.md documenting the SARIF download and the repo picker, one commit. Do not reopen the 40-commit target for this.
+- Small follow-up: lockfile scanning is documented only in README Limitations, not in the Phase 3 dependency-scan description. Mention lockfiles there when Issue 10 is fixed, same commit is fine.
+- Target is complete: 60/40, app tested and pushed to https://github.com/pradipbhatt/SecureScan-AI. No further checks requested.
