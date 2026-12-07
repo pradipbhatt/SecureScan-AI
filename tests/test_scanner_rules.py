@@ -32,4 +32,14 @@ assert findings_of(random_looking, "high-entropy-secret", ai_mode=True)
 normal_text = 'message = "hello hello hello hello hello"\n'
 assert not findings_of(normal_text, "high-entropy-secret", ai_mode=True)
 
+# AI-code mode toggle: these stricter rules only fire when it is enabled.
+ai_snippet = (
+    "result = eval(user_input)\n"
+    "app.run(debug=True)\n"
+    "requests.get(url, verify=False)\n"
+)
+for finding_type in ("unsafe-eval", "debug-mode", "disabled-tls-check"):
+    assert not findings_of(ai_snippet, finding_type), finding_type
+    assert findings_of(ai_snippet, finding_type, ai_mode=True), finding_type
+
 print("SECRETS SCAN TESTS OK")
