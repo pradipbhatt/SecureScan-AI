@@ -290,6 +290,25 @@ AI_MODE_RULES = [
             ],
         },
     },
+    {
+        "id": "permissive-cors",
+        "title": "Permissive CORS Policy",
+        "severity": MEDIUM,
+        "why": (
+            "Allowing every origin lets any website call your API and read "
+            "the answer as the logged-in user."
+        ),
+        "patterns": {
+            "python": [
+                r"allow_origins\s*=\s*\[\s*['\"]\*['\"]\s*\]",
+                r"Access-Control-Allow-Origin['\"]?\s*[,:]\s*['\"]\*",
+            ],
+            "javascript": [
+                r"origin\s*:\s*['\"]\*['\"]",
+                r"Access-Control-Allow-Origin.*\*",
+            ],
+        },
+    },
 ]
 
 

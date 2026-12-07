@@ -42,4 +42,9 @@ for finding_type in ("unsafe-eval", "debug-mode", "disabled-tls-check"):
     assert not findings_of(ai_snippet, finding_type), finding_type
     assert findings_of(ai_snippet, finding_type, ai_mode=True), finding_type
 
+# Permissive CORS is another stricter rule for AI-generated code.
+cors_snippet = 'CORS(app, allow_origins=["*"])\n'
+assert not findings_of(cors_snippet, "permissive-cors")
+assert findings_of(cors_snippet, "permissive-cors", ai_mode=True)
+
 print("SECRETS SCAN TESTS OK")
