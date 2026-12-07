@@ -50,4 +50,11 @@ check(
     "Medium",
 )
 
+# 5. Command injection: user input reaches the shell.
+check(
+    """os.system(f"ping -c 1 {host}")\n""",
+    "command-injection",
+    "High",
+)
+
 print("MAIN RULE TESTS OK")
