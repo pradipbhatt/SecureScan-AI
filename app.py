@@ -10,6 +10,7 @@ Pages (tabs):
     3. Fixes   - original code next to the AI suggested fix, with copy buttons.
 """
 
+import html
 import os
 import shutil
 import subprocess
@@ -79,6 +80,39 @@ def confidence_badge(confidence):
     return (
         f"<span class='badge' style='background:#1e293b;color:#e2e8f0;'>"
         f"Confidence: {confidence}</span>"
+    )
+
+
+def code_context_html(code, line_number, radius=2):
+    """
+    Small code frame with the flagged line highlighted, like an IDE.
+
+    Showing a few lines around the problem makes it obvious where the
+    finding is, instead of just printing the single line.
+    """
+    lines = code.splitlines()
+    if not lines:
+        return ""
+    start = max(1, line_number - radius)
+    end = min(len(lines), line_number + radius)
+    rows = []
+    for number in range(start, end + 1):
+        text = html.escape(lines[number - 1]) or " "
+        if number == line_number:
+            style = "background:rgba(220,38,38,0.18);border-left:3px solid #dc2626;"
+            marker = "▶"
+        else:
+            style = "border-left:3px solid transparent;"
+            marker = " "
+        rows.append(
+            f"<div style='{style}padding:1px 8px;white-space:pre;'>"
+            f"<span style='color:#64748b;'>{number:4d} {marker} </span>"
+            f"<span style='color:#e6edf3;'>{text}</span></div>"
+        )
+    return (
+        "<div style='font-family:ui-monospace,monospace;font-size:0.85rem;"
+        "background:#0d1117;border:1px solid #30363d;border-radius:8px;"
+        "padding:8px 0;overflow-x:auto;'>" + "".join(rows) + "</div>"
     )
 
 
@@ -313,7 +347,11 @@ with tab_results:
                     severity_badge(finding["severity"]) + confidence_badge(confidence),
                     unsafe_allow_html=True,
                 )
-                st.code(finding["code"], language=finding.get("language", "python"))
+                source = st.session_state.file_contents.get(finding["file"], "")
+                st.markdown(
+                    code_context_html(source, finding["line"]),
+                    unsafe_allow_html=True,
+                )
                 st.write(f"**Why is this dangerous?** {finding['why']}")
                 if ai.get("explanation"):
                     st.write(f"**AI explanation:** {ai['explanation']}")
