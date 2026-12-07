@@ -1,135 +1,126 @@
-# 🛡️ SecureScan AI
+# SecureScan AI
 
-An AI code security scanner built with **Python + Streamlit**. Upload or paste
-Python / JavaScript code, and get:
+An AI code security scanner, built for AI-generated code.
 
-- the vulnerabilities that were found,
-- an explanation in simple words,
-- a fixed version of the code,
-- and an overall security score out of 100.
+Upload Python or JavaScript code, or paste a GitHub repo URL, and SecureScan AI finds security vulnerabilities, explains them in simple words, gives a fixed version of the code, and gives an overall security score out of 100.
 
-The scan itself is rule based (fast, no API needed). Then an LLM explains and
-fixes every finding through the SubQ API.
+## Why this is different
 
-## What it finds
+Most scanners are built for human-written code. AI coding tools now generate 30 to 70 percent of code, and AI-generated code has vulnerabilities at higher rates than human-written code.
 
-| Check | Severity | Example |
-|---|---|---|
-| SQL Injection | High | `cursor.execute(f"SELECT * FROM users WHERE name = '{user}'")` |
-| Cross-Site Scripting (XSS) | High | `element.innerHTML = userInput` |
-| Hardcoded Password / API Key | High | `DB_PASSWORD = "admin123"` |
-| Weak Cryptography | Medium | `hashlib.md5(password)` |
-| Command Injection | High | `os.system("ping " + host)` |
-| Path Traversal | High | `send_file(os.path.join(base, request.args["file"]))` |
-| Insecure Deserialization | High | `pickle.loads(user_data)` |
-| Missing Authentication | Medium | a route without a login check |
+SecureScan AI is built for that gap:
+- Scans AI-generated code, from Claude, OpenCode, Cursor, and others, with a special AI-code mode
+- Scans a whole repo at once, using SubQ Savant with 4,000,000 tokens context, and traces a vulnerability across files
+- Code, secrets, and dependencies in one scan, not just code
+- AI false positive triage, with a confidence score, not just severity
+- Mentor mode, explain like a teacher, with before and after code, and why an attacker would use it
+- GitHub repo URL scan, paste a URL, it clones and scans the whole repo
+- Free and self-hosted, no $29 to $59 per developer per month like Snyk, Semgrep, or CodeQL
 
-## Project structure
+## Comparison: what exists, and where they stop
 
-```
-SecureScan-AI/
-├── app.py                  # Streamlit UI (upload, results, fixes)
-├── scanner.py              # rule based scanner (regex rules)
-├── ai_explainer.py         # SubQ LLM: explanation + fixed code
-├── test_vulnerable.py      # intentionally insecure test file
-├── requirements.txt
-├── README.md
-└── .streamlit/config.toml  # dark theme
-```
+| Feature | Snyk Code | Semgrep | CodeQL | GameChanger / VexilGuard (student) | SecureScan AI (ours) |
+| --- | --- | --- | --- | --- | --- |
+| Price | $59/dev/mo | $40/dev/mo | $29/dev/mo | Free | Free |
+| AI-generated code focus | Limited | No | No | No | Yes, special AI-code mode |
+| Whole repo, cross-file trace | Yes, in IDE | No, pattern only | Yes, slow, 10-60 min | No, one file | Yes, fast, 4M context |
+| Code + secrets + dependencies in one scan | Yes | Limited | No | Code only, or secrets only | Yes, all three |
+| AI false positive triage + confidence | Yes | AI triage, paid | No | No, severity only | Yes, free, with confidence |
+| Mentor explanation, simple words | Fix only | No | No | Yes, basic | Yes, teacher mode, with attacker story |
+| GitHub URL scan | Yes | No | Yes | No | Yes |
+| Free self-hosted | No | Limited | Public repos only | Yes | Yes |
 
-## Setup
+Sources: Snyk 92/100, Semgrep 87/100, CodeQL 84/100 on AI-generated code, in 2025-2026 benchmarks. Student projects use Bandit + GPT + Streamlit, one file, Python only.
 
-Requires **Python 3.11+**.
+## Plan: how we make this better and unique, step by step
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+### Phase 1, Core scanner, commits 1-15, today
+- Build scanner.py with 8 regex rules, one commit per rule, with a test for each rule.
+- Use Bandit as a second check, not as the only check, so we catch what regex misses.
+- Result: a fast, free scanner that works offline, even without the AI.
 
-## Set the API key
+### Phase 2, AI triage and fix, commits 16-25, today
+- Call SubQ Savant, model subq-savant-latest, base URL https://api.subq.ai/v1, with the vulnerable snippet plus surrounding code.
+- AI must do three things, in one call: 1) say if this is a real vulnerability or a false positive, with confidence, 2) explain it in simple words, 3) give fixed code.
+- If AI confidence is Low, mark the finding as "Needs review", do not hide it, do not trust it blindly.
+- Result: fewer false alarms than Bandit alone, and a fix that actually works.
 
-Get a SubQ API key and put it in the environment variable `SUBQ_API_KEY`.
+### Phase 3, Whole repo and AI-code mode, commits 26-35, today and tomorrow
+- Add GitHub URL input, clone to a temp folder, scan all .py and .js files, not just one file.
+- Use the 4M context to send the whole call chain at once, for example user input, through a helper function, into a SQL query, so we can trace taint across files, like CodeQL, but in seconds, not 10 to 60 minutes.
+- Add AI-code mode: a toggle, "This code was written by AI", which turns on stricter rules for common AI mistakes, like hardcoded secrets, insecure defaults, and missing validation.
+- Add secrets scan, with high-entropy string check, and dependency scan, with pip-audit style check for requirements.txt.
+- Result: one report that covers code, secrets, and dependencies, for a whole repo.
 
-```bash
-export SUBQ_API_KEY="your-key-here"
-```
+### Phase 4, Mentor mode and report, commits 36-40, today
+- Mentor mode: for each finding, add a short story, "What would an attacker do here?", a before and after code block, and a 2-line quiz, "How would you fix this next time?"
+- Report: download as a text file, with overall score, counts by severity, and all findings, so a student, a professor, or a client can read it without opening the app.
+- Demo: test_vulnerable.py must find at least 4 out of 5, with correct severity and confidence.
 
-Or create a `.env` file in the project folder:
+### What makes us unique, in one paragraph
+No other free student scanner does all of these together: AI-generated code focus, whole repo trace with 4M context, code plus secrets plus dependencies in one scan, AI false positive triage with confidence, and mentor mode in simple words. Snyk, Semgrep, and CodeQL do parts of this, but they cost $29 to $59 per developer per month, and they are built for teams, not for a student learning security. GameChanger and VexilGuard do the basic Bandit plus GPT version, one file, Python only, no repo scan, no confidence, no mentor mode. Ours is the free, student-first version of the paid tools, built for AI code, with a teacher built in.
 
-```
-SUBQ_API_KEY=your-key-here
-```
+## Objectives
 
-The app talks to `https://api.subq.ai/v1` using the model
-`subq-savant-latest`. Without a key the scan still works, but the AI
-explanations and fixes are skipped.
-
-## Run
-
-```bash
-streamlit run app.py
-```
+1. Find at least these 8 vulnerabilities: SQL injection, XSS, hardcoded passwords and API keys, weak crypto, command injection, path traversal, insecure deserialization, missing authentication check.
+2. For each finding, show severity High, Medium, or Low, confidence High, Medium, or Low, line number, and a short reason why it is dangerous.
+3. Explain each vulnerability in simple words, for a student, not just an expert.
+4. Give a fixed version of the code for each finding, that can be copied.
+5. Give an overall security score out of 100 for the whole file or repo.
+6. Let the user download a report as a text file.
 
 ## How it works
 
-1. **Upload page** – upload a `.py` / `.js` file or paste code, pick the
-   language, and press **Scan code**.
-2. **Results page** – score out of 100, High / Medium / Low counters, and a
-   card per finding with severity colour, line number, the code, why it is
-   dangerous and a simple explanation. **Download Report** saves everything
-   as a `.txt` file.
-3. **Fixes page** – original code and fixed code side by side. Use the copy
-   icon on the code block to copy the fix.
+- Page 1, upload: upload a .py or .js file, or paste code in a text box, or paste a GitHub repo URL, then click Scan.
+- Page 2, results: show a list of findings, with severity colour, red for High, orange for Medium, yellow for Low, line number, confidence, and explanation.
+- Page 3, fix: for each finding, show the original code and the fixed code, side by side, with a Copy button.
+- Top of results: show overall score, number of High, Medium, Low findings, and a Download Report button.
 
-## Scoring
+## Tech stack, use only these
 
-The score starts at 100 and loses points per finding:
+- Python 3.11, Streamlit for the frontend
+- Rule based scan first, using regex patterns for the 8 vulnerabilities, in a file called scanner.py
+- Then use an LLM, via OpenAI compatible API, base URL https://api.subq.ai/v1, model subq-savant-latest, API key from environment variable SUBQ_API_KEY, to explain, triage false positives, and fix each finding, in a file called ai_explainer.py
+- No database for now, keep it simple, store findings in memory only
+- Keep the code simple and readable, with comments, for a BE Computer Engineering graduate
 
-| Severity | Points removed |
-|---|---|
-| High | 15 |
-| Medium | 7 |
-| Low | 3 |
+## Files to create
 
-The score never goes below 0. A clean file scores 100.
+- app.py, the main Streamlit app, upload, scan button, results page
+- scanner.py, the rule based scanner, with a function scan_code(code, language) that returns a list of findings, each with type, severity, line, code snippet
+- ai_explainer.py, a function explain_and_fix(finding, code) that calls the LLM and returns explanation, confidence, and fixed code
+- test_vulnerable.py, a test file with at least 5 known vulnerabilities, including SQL injection with f-string, hardcoded password "admin123", and os.system with user input
+- requirements.txt, with streamlit, openai, python-dotenv
+- README.md, this file
 
-## 2-minute demo
-
-1. Run `streamlit run app.py` and open http://localhost:8501.
-2. Upload `test_vulnerable.py` and press **Scan code**.
-3. Show the score, the High / Medium / Low counts, and click a finding card –
-   point out the coloured badge, line number and plain-English explanation.
-4. Press **Download Report** to show the text report.
-5. Press **View fixes**, show the original vs fixed SQL query side by side and
-   copy the fixed version.
-6. Press **New scan** and paste a clean file – the score is 100.
-
-## Testing the scanner
-
-`test_vulnerable.py` is intentionally insecure – **never run it**, it is only
-test data for the scanner. It contains 7+ planted problems (SQL injection with
-an f-string, hardcoded password `admin123`, `os.system` with user input, weak
-MD5 hashing, `pickle.loads`, path traversal, missing auth). The scanner finds
-**10 findings** in it, well above the required minimum of 4.
-
-Quick check without the UI:
+## How to run
 
 ```bash
-python - <<'PY'
-from scanner import scan_code, calculate_score
-
-code = open("test_vulnerable.py").read()
-findings = scan_code(code, "python")
-print(len(findings), "findings, score", calculate_score(findings))
-for f in findings:
-    print(f["severity"], f["line"], f["title"])
-PY
+pip install -r requirements.txt
+export SUBQ_API_KEY="your-subq-key-here"
+streamlit run app.py
 ```
 
-## Limitations
+Open http://localhost:8501 in your browser.
 
-- The rules are regex heuristics, so they can produce false positives and miss
-  cleverly written bugs. Always review the findings.
-- AI fixes are suggestions – read them before using them.
-- Nothing is stored: findings live in memory only, and there is no database.
+## Test
+
+The app must find at least 4 out of 5 vulnerabilities in test_vulnerable.py, with correct severity.
+
+## Rules for building
+
+- Do not use any paid API, only the SubQ API key from SUBQ_API_KEY
+- Do not make the UI complicated, keep it clean, dark theme, main focus is the results, not the sidebar
+- Write simple, genuine code, with comments, no extra features I did not ask for
+- After building, tell me the exact command to run it, and test it with test_vulnerable.py
+
+## Today's target: 40 commits
+
+Break the build into small, clear commits, 40 in total for today, for example:
+- 1 to 5: project setup, README, requirements, app skeleton, test file
+- 6 to 15: scanner.py, one commit per vulnerability rule, plus tests
+- 16 to 25: ai_explainer.py, LLM call, explanation, fix, confidence, error handling
+- 26 to 35: app.py UI, upload, paste code, GitHub URL, results page, fix view, score, report download
+- 36 to 40: README update, demo, bug fixes, final test, GitHub push
+
+Each commit must be small, with a clear message, for example: `feat: add SQL injection rule to scanner.py`
