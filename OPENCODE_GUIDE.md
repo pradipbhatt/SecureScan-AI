@@ -63,3 +63,13 @@ Read README.md first. It has the full idea, objectives, comparison, and Phase 1 
 ## Note - this guide file itself is uncommitted (found 2026-12-07 21:52)
 - The "Target complete" update above says "working tree clean", but OPENCODE_GUIDE.md has uncommitted changes (Issue 8 plus the target-complete update).
 - Fix: commit this file, for example: git add OPENCODE_GUIDE.md && git commit -m "docs: record Issue 8 and target complete in guide" && git push, so origin/main matches the local tree.
+
+## Update - Target exceeded, pushed, Issue 5 fixed (2026-12-07 22:22)
+- 46/40 commits, latest 0719c16 test: add XSS case to the vulnerable sample. Local main is in sync with origin/main, working tree clean.
+- Issue 5 fixed: test_vulnerable.py now has an XSS case (line 63, /hello route returns unescaped user input). Scanner finds 10 findings, 6 High, 4 Medium. /ping (line 35) is correctly NOT flagged as missing-auth; the 3 missing-auth flags are /user, /file, /hello, all Low confidence.
+- Compile OK. Scanner test passes (10 findings, above the 4-out-of-5 minimum).
+
+## Issue 9 - README Demo numbers are stale after the XSS case was added (found 2026-12-07 22:22)
+- README Demo says: 8 findings (5 High, 3 Medium), score 4/100. Scanner now finds 10 findings (6 High, 4 Medium) because the XSS case was added.
+- Fix, per README Phase 4 Demo: re-run the demo in the app, confirm the new finding counts and the new security score, then update the Demo numbers in README.md to match. One commit for the README fix. Do not change the scanner to match the old numbers.
+- Status: not blocking. Target of 40 commits already exceeded and pushed.
