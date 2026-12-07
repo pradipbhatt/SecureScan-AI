@@ -57,4 +57,11 @@ check(
     "High",
 )
 
+# 6. Path traversal: a file path comes from the user.
+check(
+    """open(request.args.get("path"))\n""",
+    "path-traversal",
+    "High",
+)
+
 print("MAIN RULE TESTS OK")
