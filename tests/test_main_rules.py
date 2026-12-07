@@ -43,4 +43,11 @@ check(
     "High",
 )
 
+# 4. Weak crypto: MD5 is broken for security use.
+check(
+    """digest = hashlib.md5(password.encode()).hexdigest()\n""",
+    "weak-crypto",
+    "Medium",
+)
+
 print("MAIN RULE TESTS OK")
