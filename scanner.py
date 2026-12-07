@@ -12,6 +12,7 @@ Regexes are not perfect, but they catch the classic mistakes and they are
 easy to read and extend.
 """
 
+import math
 import re
 
 # Severity labels used by the app.
@@ -238,12 +239,109 @@ JS_ROUTE_RE = re.compile(r"\b(app|router)\.(get|post|put|patch|delete)\s*\(\s*['
 PENALTIES = {HIGH: 15, MEDIUM: 7, LOW: 3}
 
 
+# ---------------------------------------------------------------------------
+# AI-code mode
+# ---------------------------------------------------------------------------
+# AI assistants often leave these behind: debug flags, disabled TLS checks
+# and eval(). They only run when the user ticks "This code was written by AI",
+# so a normal scan stays quiet.
+AI_MODE_RULES = [
+    {
+        "id": "unsafe-eval",
+        "title": "Dangerous eval/exec",
+        "severity": HIGH,
+        "why": (
+            "eval() and exec() turn text into code, so user input becomes code "
+            "an attacker controls."
+        ),
+        "patterns": {
+            "python": [r"\b(eval|exec)\s*\("],
+            "javascript": [r"\beval\s*\(", r"new\s+Function\s*\("],
+        },
+    },
+    {
+        "id": "debug-mode",
+        "title": "Debug Mode Enabled",
+        "severity": MEDIUM,
+        "why": (
+            "Debug mode leaks internals to the user and, in Flask, exposes a "
+            "debugger that can run code on the server."
+        ),
+        "patterns": {
+            "python": [r"debug\s*=\s*True"],
+            "javascript": [],
+        },
+    },
+    {
+        "id": "disabled-tls-check",
+        "title": "TLS Certificate Check Disabled",
+        "severity": HIGH,
+        "why": (
+            "Turning off certificate checks makes it easy to intercept or fake "
+            "the server your code talks to."
+        ),
+        "patterns": {
+            "python": [r"verify\s*=\s*False"],
+            "javascript": [
+                r"rejectUnauthorized\s*:\s*false",
+                r"NODE_TLS_REJECT_UNAUTHORIZED",
+            ],
+        },
+    },
+]
+
+
+def _entropy(text):
+    """Shannon entropy of a string, in bits per character."""
+    if not text:
+        return 0.0
+    counts = {}
+    for char in text:
+        counts[char] = counts.get(char, 0) + 1
+    length = len(text)
+    return -sum((n / length) * math.log2(n / length) for n in counts.values())
+
+
+# An assignment of a long string: name = "value"
+STRING_ASSIGN_RE = re.compile(r"\b\w+\s*=\s*['\"]([^'\"]{20,})['\"]")
+
+
+def _check_high_entropy_secrets(lines, findings):
+    """
+    Flag long, random looking strings (AI mode).
+
+    Keys and tokens usually have high entropy, while normal text like
+    "please enter your name" does not.
+    """
+    for line_number, line in enumerate(lines, start=1):
+        match = STRING_ASSIGN_RE.search(line)
+        if not match:
+            continue
+        if _entropy(match.group(1)) >= 3.5:
+            findings.append(
+                {
+                    "type": "high-entropy-secret",
+                    "title": "Possible Hardcoded Secret (high entropy)",
+                    "severity": HIGH,
+                    "confidence": MEDIUM,
+                    "line": line_number,
+                    "code": line.strip()[:300],
+                    "why": (
+                        "This string looks random like a key or token. If it is "
+                        "a real secret, anyone with the code can use it."
+                    ),
+                }
+            )
+
+
 def _make_finding(rule, line_number, snippet):
     """Build one finding dictionary from a rule and a matching line."""
     return {
         "type": rule["id"],
         "title": rule["title"],
         "severity": rule["severity"],
+        # Regex rules are decent guesses; the missing-auth heuristic is weaker.
+        "confidence": LOW if rule["id"] == "missing-auth" else MEDIUM,
         "line": line_number,
         "code": snippet[:300],
         "why": rule["why"],
@@ -270,7 +368,7 @@ def _check_missing_auth(lines, language, findings):
             findings.append(_make_finding(AUTH_RULE, index + 1, line.strip()))
 
 
-def scan_code(code, language):
+def scan_code(code, language, ai_mode=False):
     """
     Scan a piece of code and return a list of findings.
 
@@ -280,11 +378,14 @@ def scan_code(code, language):
         The full source code of the file.
     language : str
         "python" or "javascript" (a few aliases are accepted).
+    ai_mode : bool
+        When True, also run the stricter rules for AI-generated code
+        (eval, debug mode, disabled TLS checks, high entropy secrets).
 
     Returns
     -------
     list[dict]
-        Each finding has: type, title, severity, line, code, why.
+        Each finding has: type, title, severity, confidence, line, code, why.
     """
     language = (language or "python").lower()
     if language in ("js", "javascript", "node", "nodejs"):
@@ -292,6 +393,7 @@ def scan_code(code, language):
     else:
         language = "python"
 
+    rules = RULES + AI_MODE_RULES if ai_mode else RULES
     lines = code.splitlines()
     findings = []
 
@@ -306,13 +408,16 @@ def scan_code(code, language):
         if language == "javascript" and stripped.startswith("//"):
             continue
 
-        for rule in RULES:
+        for rule in rules:
             for pattern in rule["patterns"].get(language, []):
                 if re.search(pattern, line):
                     findings.append(_make_finding(rule, line_number, stripped))
                     break  # one finding per rule per line
 
     _check_missing_auth(lines, language, findings)
+
+    if ai_mode:
+        _check_high_entropy_secrets(lines, findings)
 
     # Sort by line number so the results read like the file.
     findings.sort(key=lambda finding: finding["line"])
