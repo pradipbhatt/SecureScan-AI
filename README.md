@@ -133,7 +133,7 @@ Each commit must be small, with a clear message, for example: `feat: add SQL inj
 
 1. Start the app: `streamlit run app.py`
 2. Open http://localhost:8501, choose "Paste code", paste `test_vulnerable.py`, click Scan.
-3. Results: 8 findings (5 High, 3 Medium), score 4/100. The `/ping` health check is not flagged.
+3. Results: 10 findings (6 High, 4 Medium), score 0/100. The `/ping` health check is not flagged.
 4. Fixes tab: click "Explain & fix all findings with AI" to get an explanation, attacker story, quiz and fixed code for each finding.
 5. Download the report as a text file from the Results tab.
 
