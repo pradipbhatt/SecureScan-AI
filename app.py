@@ -19,9 +19,14 @@ from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
+from dotenv import load_dotenv
 
 from ai_explainer import explain_and_fix
 from scanner import calculate_score, scan_code
+
+# Read a .env file from the project folder, if one exists. The SubQ key can
+# also come from the shell environment (SUBQ_API_KEY).
+load_dotenv()
 
 # Folders we never want to scan inside a cloned repository.
 SKIP_FOLDERS = {".git", "node_modules", "venv", ".venv", "dist", "build", "__pycache__"}

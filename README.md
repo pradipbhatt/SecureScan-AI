@@ -97,7 +97,11 @@ No other free student scanner does all of these together: AI-generated code focu
 
 ```bash
 pip install -r requirements.txt
-export SUBQ_API_KEY="your-subq-key-here"
+
+# Load the SubQ key into your shell (or put it in a .env file instead,
+# app.py reads .env automatically and it is gitignored).
+source ~/.config/subq/env
+
 streamlit run app.py
 ```
 
