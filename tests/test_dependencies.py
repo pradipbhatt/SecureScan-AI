@@ -26,4 +26,9 @@ assert any("requests" in finding["title"].lower() for finding in findings)
 # Nothing pinned means nothing to check.
 assert scan_dependencies("streamlit\n# just a comment\n") == []
 
+# Ranges, extras and junk lines are skipped, not crashed on.
+assert scan_dependencies("# comment\n\nflask>=2.0\nrequests[socks]\nnot a requirement\n") == []
+findings = scan_dependencies("not a requirement\nflask==0.12.0\n")
+assert findings and all(finding["line"] == 2 for finding in findings)
+
 print("DEPENDENCY SCAN TESTS OK")
