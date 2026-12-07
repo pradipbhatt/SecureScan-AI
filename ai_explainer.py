@@ -149,3 +149,30 @@ Return only JSON in this shape:
             "quiz": "",
             "error": str(exc),
         }
+
+
+def build_context(finding, file_contents):
+    """
+    Build the context sent to the LLM for one finding.
+
+    For a single file this is just that file. For a repo scan we also add
+    up to two related files that mention the same identifiers, so the model
+    can follow the call chain across files (a light taint trace).
+    """
+    code = file_contents.get(finding["file"], "")
+    if len(file_contents) <= 1:
+        return code
+
+    # Identifiers from the flagged line, e.g. helper names or variables.
+    words = set(re.findall(r"[A-Za-z_]\w{3,}", finding["code"]))
+    related = []
+    for name, content in file_contents.items():
+        if name == finding["file"]:
+            continue
+        if words and any(word in content for word in words):
+            related.append((name, content))
+
+    parts = [f"# File: {finding['file']}\n{code}"]
+    for name, content in related[:2]:
+        parts.append(f"\n# Related file: {name}\n{content}")
+    return "\n".join(parts)[:12000]

@@ -21,7 +21,7 @@ from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 
-from ai_explainer import explain_and_fix
+from ai_explainer import build_context, explain_and_fix
 from scanner import calculate_score, scan_code, scan_dependencies
 
 # Read a .env file from the project folder, if one exists. The SubQ key can
@@ -428,7 +428,7 @@ with tab_fixes:
             results = {}
             progress = st.progress(0.0, text="Calling SubQ...")
             for index, finding in enumerate(findings):
-                context = st.session_state.file_contents.get(finding["file"], "")
+                context = build_context(finding, st.session_state.file_contents)
                 results[index] = explain_and_fix(finding, context)
                 progress.progress(
                     (index + 1) / len(findings),
