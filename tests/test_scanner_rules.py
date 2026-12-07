@@ -23,10 +23,15 @@ def findings_of(code, finding_type, ai_mode=False):
     ]
 
 
-# High entropy secret: only flagged in AI-code mode.
+# High entropy secret: now caught on every scan.
 random_looking = 'API_TOKEN = "x8Fk2mQ9pL4vN7rT1wZ6bC3dH5jS0aE2"\n'
-assert not findings_of(random_looking, "high-entropy-secret")
+assert findings_of(random_looking, "high-entropy-secret")
 assert findings_of(random_looking, "high-entropy-secret", ai_mode=True)
+
+# AI-code mode lowers the threshold, so borderline strings are flagged there.
+borderline = 'API_TOKEN = "aabbccdd11223344AABBCCDD"\n'
+assert not findings_of(borderline, "high-entropy-secret")
+assert findings_of(borderline, "high-entropy-secret", ai_mode=True)
 
 # Normal text is not a secret, even in AI mode.
 normal_text = 'message = "hello hello hello hello hello"\n'
