@@ -381,6 +381,18 @@ with tab_results:
         col4.metric("Low", counts["Low"])
         st.progress(score / 100)
 
+        # After AI triage, say how many findings still need a human look.
+        needs_review = sum(
+            1
+            for index in range(len(findings))
+            if finding_status(st.session_state.ai_results.get(index)) == "Needs review"
+        )
+        if needs_review:
+            st.caption(
+                f"⚠️ {needs_review} finding(s) marked Needs review: the AI was "
+                "not confident, so check them by hand."
+            )
+
         st.download_button(
             "⬇️ Download report (.txt)",
             data=build_report(findings, score, st.session_state.ai_results),
