@@ -48,3 +48,18 @@ Read README.md first. It has the full idea, objectives, comparison, and Phase 1 
 
 ## Update - Issue 2 is fixed (2026-12-07 19:50)
 - Commits are now authored as pradip01bhatt@gmail.com, which is the correct email. No further action on Issue 2.
+
+## Issue 8 - Bandit second check from README Phase 1 is not wired in (found 2026-12-07 20:20)
+- README Phase 1 says: use Bandit as a second check, not as the only check, so we catch what regex misses.
+- No Bandit import or call in scanner.py, app.py, or requirements.txt; only README mentions it. The 8 regex rules plus SubQ AI triage are doing the second-check role instead.
+- Fix (optional, post-target, do not reopen the 40-commit count for this): either add Bandit as an optional second pass in scanner.py and list bandit in requirements.txt, one commit, with a test; or update README Phase 1 to say AI triage is the second check instead of Bandit. Do not add it silently without updating README.
+- Status: not blocking. Target of 40 commits reached, all offline tests pass, demo numbers match README.
+
+## Update - Target complete (2026-12-07 20:20)
+- 40/40 commits, latest ed31453 test: add runner for the offline test suite, pushed to origin/main (0 ahead, 0 behind), working tree clean.
+- Scanner test: 8 findings (5 High, 3 Medium), security score 4/100, /ping health check correctly not flagged as missing-auth. tests/run_all.py: ALL OFFLINE TESTS PASSED. Compile OK.
+- No further checks requested; do not add features beyond README.
+
+## Note - this guide file itself is uncommitted (found 2026-12-07 21:52)
+- The "Target complete" update above says "working tree clean", but OPENCODE_GUIDE.md has uncommitted changes (Issue 8 plus the target-complete update).
+- Fix: commit this file, for example: git add OPENCODE_GUIDE.md && git commit -m "docs: record Issue 8 and target complete in guide" && git push, so origin/main matches the local tree.
