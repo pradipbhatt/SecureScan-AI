@@ -363,6 +363,9 @@ def _check_missing_auth(lines, language, findings):
     for index, line in enumerate(lines):
         if not route_re.search(line):
             continue
+        # Health checks and status pages are meant to be public.
+        if re.search(r"['\"][^'\"]*(ping|health|status)[^'\"]*['\"]", line, re.IGNORECASE):
+            continue
         window = "\n".join(lines[index : index + window_size]).lower()
         if not any(hint in window for hint in hints):
             findings.append(_make_finding(AUTH_RULE, index + 1, line.strip()))
