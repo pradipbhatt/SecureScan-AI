@@ -64,4 +64,11 @@ check(
     "High",
 )
 
+# 7. Insecure deserialization: pickle can run arbitrary code.
+check(
+    """data = pickle.loads(raw_data)\n""",
+    "insecure-deserialization",
+    "High",
+)
+
 print("MAIN RULE TESTS OK")
