@@ -23,7 +23,8 @@ MODEL = "subq-savant-latest"
 
 SYSTEM_PROMPT = (
     "You are a friendly security teacher for computer engineering students. "
-    "You explain vulnerabilities in simple words and write small, safe fixes. "
+    "You triage findings (real vulnerability or false positive), explain them "
+    "in simple words, tell the attacker story and write small, safe fixes. "
     "Always answer with valid JSON, no markdown fences."
 )
 
@@ -40,7 +41,7 @@ def _get_client():
 
 def _parse_response(text):
     """
-    Read the model answer and return (explanation, fixed_code).
+    Read the model answer and return a dict with the fields the app needs.
 
     We asked for JSON, but models sometimes wrap it in a markdown fence,
     so we clean that up first and keep a plain text fallback.
@@ -54,12 +55,25 @@ def _parse_response(text):
 
     try:
         data = json.loads(text)
-        return str(data.get("explanation", "")).strip(), str(
-            data.get("fixed_code", "")
-        ).strip()
     except json.JSONDecodeError:
         # The model did not return clean JSON: keep its text as explanation.
-        return text, ""
+        return {
+            "verdict": "unknown",
+            "confidence": "Low",
+            "explanation": text,
+            "attacker_story": "",
+            "fixed_code": "",
+            "quiz": "",
+        }
+
+    return {
+        "verdict": str(data.get("verdict", "unknown")).strip(),
+        "confidence": str(data.get("confidence", "Low")).strip(),
+        "explanation": str(data.get("explanation", "")).strip(),
+        "attacker_story": str(data.get("attacker_story", "")).strip(),
+        "fixed_code": str(data.get("fixed_code", "")).strip(),
+        "quiz": str(data.get("quiz", "")).strip(),
+    }
 
 
 def explain_and_fix(finding, code):
@@ -76,7 +90,8 @@ def explain_and_fix(finding, code):
     Returns
     -------
     dict
-        {"explanation": str, "fixed_code": str, "error": str | None}
+        verdict, confidence, explanation, attacker_story, fixed_code, quiz
+        and error (None when the call worked).
     """
     prompt = f"""A security scanner found this problem in a code file.
 
@@ -91,12 +106,21 @@ The vulnerable line:
 The full file, for context:
 {code[:12000]}
 
-Explain the problem in 2-4 simple sentences, as if teaching a student who has
-never seen it before. Then write a fixed version of the vulnerable part: keep
-it small and practical, ready to copy.
+Do these things:
+1. Say if this is a real vulnerability or a false positive, with High, Medium
+   or Low confidence.
+2. Explain the problem in 2-4 simple sentences, as if teaching a student who
+   has never seen it before.
+3. Tell the attacker story: what could an attacker actually do here?
+4. Write a fixed version of the vulnerable part: small, practical, ready to copy.
+5. Ask one short quiz question so the student can check they understood.
 
 Return only JSON in this shape:
-{{"explanation": "simple explanation here", "fixed_code": "fixed code here"}}
+{{"verdict": "real or false_positive", "confidence": "High, Medium or Low",
+  "explanation": "simple explanation here",
+  "attacker_story": "what an attacker could do, in 2 sentences",
+  "fixed_code": "fixed code here",
+  "quiz": "one short question"}}
 """
 
     try:
@@ -110,14 +134,18 @@ Return only JSON in this shape:
             temperature=1,  # this model only supports the default temperature
             timeout=60,
         )
-        explanation, fixed_code = _parse_response(
-            response.choices[0].message.content or ""
-        )
-        return {"explanation": explanation, "fixed_code": fixed_code, "error": None}
+        result = _parse_response(response.choices[0].message.content or "")
+        result["error"] = None
+        return result
 
     except Exception as exc:  # network / API / missing key errors
         return {
-            "explanation": finding["why"] + " (The AI explanation is not available right now.)",
+            "verdict": "unknown",
+            "confidence": "Low",
+            "explanation": finding["why"]
+            + " (The AI explanation is not available right now.)",
+            "attacker_story": "",
             "fixed_code": "",
+            "quiz": "",
             "error": str(exc),
         }
