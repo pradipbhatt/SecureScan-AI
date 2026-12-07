@@ -1,287 +1,390 @@
 """
 app.py
 ------
-SecureScan AI - a small Streamlit app that scans Python or JavaScript code
-for common security problems, explains them and suggests fixes.
+SecureScan AI - a small Streamlit frontend for the rule based scanner
+(scanner.py) and the AI explainer (ai_explainer.py).
 
-Pages are handled with st.session_state["stage"]:
-    upload  -> upload or paste code and scan
-    results -> score, findings and explanations
-    fixes   -> original code next to the fixed code
+Pages (tabs):
+    1. Upload  - upload a .py/.js file, paste code, or paste a GitHub repo URL.
+    2. Results - score, severity counts, findings and a text report download.
+    3. Fixes   - original code next to the AI suggested fix, with copy buttons.
 """
 
 import os
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime
+from pathlib import Path
 
 import streamlit as st
 
 from ai_explainer import explain_and_fix
-from scanner import HIGH, LOW, MEDIUM, calculate_score, scan_code
+from scanner import calculate_score, scan_code
+
+# Folders we never want to scan inside a cloned repository.
+SKIP_FOLDERS = {".git", "node_modules", "venv", ".venv", "dist", "build", "__pycache__"}
+MAX_REPO_FILES = 100
 
 # ---------------------------------------------------------------------------
 # Page setup
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="SecureScan AI", page_icon="🛡️", layout="wide")
 
-SEVERITY_COLORS = {HIGH: "#ff4d4f", MEDIUM: "#fa8c16", LOW: "#fadb14"}
+# A little CSS to keep the app dark and the findings easy to read.
+st.markdown(
+    """
+    <style>
+    .stApp { background-color: #0e1117; }
+    .badge { padding: 2px 8px; border-radius: 6px; font-weight: 600;
+             font-size: 0.8rem; display: inline-block; margin-right: 6px; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.title("🛡️ SecureScan AI")
+st.caption(
+    "Upload Python or JavaScript code and get a security score with findings, "
+    "explanations and fixes."
+)
+
+# Findings live in memory for this browser session only (no database).
+if "findings" not in st.session_state:
+    st.session_state.findings = None  # None means "no scan yet"
+    st.session_state.file_contents = {}  # file name -> full source code
+    st.session_state.ai_results = {}  # finding index -> AI answer
+    st.session_state.scan_label = ""
 
 
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
 def severity_badge(severity):
-    """Return a small coloured HTML badge for a severity."""
-    color = SEVERITY_COLORS.get(severity, "#888888")
+    """Return a coloured HTML badge for High / Medium / Low."""
+    colors = {
+        "High": ("#dc2626", "#ffffff"),
+        "Medium": ("#f97316", "#111111"),
+        "Low": ("#eab308", "#111111"),
+    }
+    background, text = colors.get(severity, ("#334155", "#ffffff"))
     return (
-        f'<span style="background:{color}22;color:{color};border:1px solid {color};'
-        f"padding:2px 10px;border-radius:999px;font-size:0.8rem;font-weight:600;"
-        f'">{severity}</span>'
+        f"<span class='badge' style='background:{background};color:{text};'>"
+        f"{severity}</span>"
     )
 
 
-def count_severities(findings):
-    """Count findings per severity."""
-    return {
-        HIGH: sum(1 for finding in findings if finding["severity"] == HIGH),
-        MEDIUM: sum(1 for finding in findings if finding["severity"] == MEDIUM),
-        LOW: sum(1 for finding in findings if finding["severity"] == LOW),
-    }
+def confidence_badge(confidence):
+    """Return a neutral HTML badge for the confidence level."""
+    return (
+        f"<span class='badge' style='background:#1e293b;color:#e2e8f0;'>"
+        f"Confidence: {confidence}</span>"
+    )
 
 
-def reset_scan():
-    """Throw away the current scan and go back to the upload page."""
-    for key in ("findings", "ai_results", "code", "language", "filename"):
-        st.session_state.pop(key, None)
-    st.session_state.stage = "upload"
+def count_by_severity(findings):
+    """Count findings per severity, always with all three keys."""
+    counts = {"High": 0, "Medium": 0, "Low": 0}
+    for finding in findings:
+        counts[finding["severity"]] = counts.get(finding["severity"], 0) + 1
+    return counts
 
 
-def build_report(filename, language, findings, ai_results):
+def language_for_name(name):
+    """Pick the scanner language from a file name."""
+    return "javascript" if name.lower().endswith(".js") else "python"
+
+
+def store_scan(findings, contents, label):
+    """Save one scan in the session so the Results and Fixes tabs can use it."""
+    for finding in findings:
+        finding["file"] = finding.get("file", label)
+    st.session_state.findings = findings
+    st.session_state.file_contents = contents
+    st.session_state.ai_results = {}
+    st.session_state.scan_label = label
+
+
+def scan_repo(repo_url, ai_mode):
+    """
+    Clone a repository into a temp folder and scan every .py and .js file.
+
+    Returns (findings, contents, error). The folder is deleted afterwards;
+    the code we need later for the AI fixes is kept in memory.
+    """
+    base = "/tmp/opencode" if os.path.isdir("/tmp/opencode") else None
+    workdir = tempfile.mkdtemp(prefix="securescan-", dir=base)
+    repo_path = Path(workdir) / "repo"
+
+    try:
+        result = subprocess.run(
+            ["git", "clone", "--depth", "1", "--quiet", repo_url, str(repo_path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return [], {}, f"Could not clone the repo: {result.stderr.strip()[:300]}"
+
+        findings = []
+        contents = {}
+        files = [
+            path
+            for path in sorted(repo_path.rglob("*"))
+            if path.suffix in (".py", ".js")
+            and path.is_file()
+            and not SKIP_FOLDERS.intersection(path.parts)
+        ]
+        for path in files[:MAX_REPO_FILES]:
+            relative = str(path.relative_to(repo_path))
+            code = path.read_text(encoding="utf-8", errors="replace")
+            language = language_for_name(relative)
+            contents[relative] = code
+            for finding in scan_code(code, language, ai_mode=ai_mode):
+                finding["file"] = relative
+                finding["language"] = language
+                findings.append(finding)
+
+        if not files:
+            return [], {}, "No .py or .js files were found in this repo."
+        return findings, contents, None
+    except subprocess.TimeoutExpired:
+        return [], {}, "git clone took too long (120 seconds)."
+    except Exception as exc:  # bad URL, git missing, network error...
+        return [], {}, str(exc)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def build_report(findings, score, ai_results):
     """Build the downloadable text report."""
-    score = calculate_score(findings)
-    counts = count_severities(findings)
-
+    counts = count_by_severity(findings)
     lines = [
         "SecureScan AI - Security Report",
         "=" * 40,
-        f"File     : {filename}",
-        f"Language : {language}",
-        f"Score    : {score} / 100",
-        f"Findings : {counts[HIGH]} High, {counts[MEDIUM]} Medium, {counts[LOW]} Low",
+        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        f"Scope: {st.session_state.scan_label}",
+        f"Security score: {score}/100",
+        (
+            f"Findings: {len(findings)} (High: {counts['High']}, "
+            f"Medium: {counts['Medium']}, Low: {counts['Low']})"
+        ),
         "",
     ]
 
-    if not findings:
-        lines.append("No known vulnerabilities found.")
-        return "\n".join(lines)
-
-    for index, (finding, ai) in enumerate(zip(findings, ai_results), start=1):
-        lines.append(
-            f"{index}. [{finding['severity']}] {finding['title']} "
-            f"(line {finding['line']})"
-        )
-        lines.append(f"   Code        : {finding['code']}")
-        lines.append(f"   Why         : {finding['why']}")
-        lines.append(f"   Explanation : {ai['explanation']}")
+    for index, finding in enumerate(findings, start=1):
+        ai = ai_results.get(index - 1, {})
+        confidence = ai.get("confidence") or finding.get("confidence", "Medium")
+        lines += [
+            f"{index}. {finding['title']} [{finding['severity']}] - "
+            f"{finding['file']}:{finding['line']}",
+            f"   Code:       {finding['code']}",
+            f"   Why:        {finding['why']}",
+            f"   Confidence: {confidence}",
+        ]
+        if ai.get("verdict"):
+            lines.append(f"   AI verdict: {ai['verdict']}")
+        if ai.get("explanation"):
+            lines.append(f"   AI explanation: {ai['explanation']}")
+        if ai.get("attacker_story"):
+            lines.append(f"   Attacker story: {ai['attacker_story']}")
         if ai.get("fixed_code"):
-            lines.append("   Fix         :")
-            for fixed_line in ai["fixed_code"].splitlines():
-                lines.append(f"     {fixed_line}")
+            lines.append("   Fixed code:")
+            lines += ["     " + line for line in ai["fixed_code"].splitlines()]
+        if ai.get("quiz"):
+            lines.append(f"   Quiz: {ai['quiz']}")
         lines.append("")
 
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
-# Page 1: upload and scan
+# Tabs (the three "pages")
 # ---------------------------------------------------------------------------
-def render_upload_page():
-    st.title("🛡️ SecureScan AI")
-    st.caption("Upload or paste Python / JavaScript code and get a security report in plain English.")
+tab_upload, tab_results, tab_fixes = st.tabs(["1 · Upload", "2 · Results", "3 · Fixes"])
 
-    tab_file, tab_paste = st.tabs(["📄 Upload a file", "📝 Paste code"])
+# ---------------------------------------------------------------------------
+# Page 1: upload / paste / repo URL
+# ---------------------------------------------------------------------------
+with tab_upload:
+    source = st.radio(
+        "Where does the code come from?",
+        ["Upload file", "Paste code", "GitHub repo URL"],
+        horizontal=True,
+    )
 
-    with tab_file:
-        uploaded = st.file_uploader("Choose a .py or .js file", type=["py", "js"])
+    uploaded_file = None
+    pasted_code = ""
+    repo_url = ""
+    selected_language = "Python"
 
-    with tab_paste:
-        pasted = st.text_area(
-            "Paste your code",
-            height=280,
-            placeholder="Paste Python or JavaScript code here...",
+    if source == "Upload file":
+        uploaded_file = st.file_uploader("Upload a .py or .js file", type=["py", "js"])
+    elif source == "Paste code":
+        pasted_code = st.text_area(
+            "Paste your code here",
+            height=260,
+            placeholder="Paste a Python or JavaScript file...",
         )
-        pasted_language = st.selectbox("Language", ["Python", "JavaScript"])
+        selected_language = st.selectbox("Language", ["Python", "JavaScript"])
+    else:
+        repo_url = st.text_input(
+            "GitHub repo URL",
+            placeholder="https://github.com/user/repo",
+        )
 
-    if st.button("🔍 Scan code", type="primary", use_container_width=True):
-        if uploaded is not None:
-            code = uploaded.getvalue().decode("utf-8", errors="replace")
-            language = "JavaScript" if uploaded.name.endswith(".js") else "Python"
-            filename = uploaded.name
-        elif pasted.strip():
-            code = pasted
-            language = pasted_language
-            filename = "pasted_code"
+    ai_mode = st.checkbox(
+        "This code was written by AI (enables stricter rules)",
+        help="Adds checks for eval(), debug mode, disabled TLS checks and "
+        "high entropy secrets.",
+    )
+
+    if st.button("🔍 Scan", type="primary"):
+        if source == "Upload file" and uploaded_file is not None:
+            code = uploaded_file.getvalue().decode("utf-8", errors="replace")
+            language = language_for_name(uploaded_file.name)
+            label = uploaded_file.name
+            findings = scan_code(code, language, ai_mode=ai_mode)
+            store_scan(findings, {label: code}, label)
+            st.success(f"Scanned {label}: {len(findings)} finding(s). Open the Results tab.")
+
+        elif source == "Paste code" and pasted_code.strip():
+            language = "javascript" if selected_language == "JavaScript" else "python"
+            label = f"pasted code ({language})"
+            findings = scan_code(pasted_code, language, ai_mode=ai_mode)
+            store_scan(findings, {label: pasted_code}, label)
+            st.success(f"Scanned pasted code: {len(findings)} finding(s). Open the Results tab.")
+
+        elif source == "GitHub repo URL" and repo_url.strip():
+            with st.spinner("Cloning and scanning the repo..."):
+                findings, contents, error = scan_repo(repo_url.strip(), ai_mode)
+            if error:
+                st.error(error)
+            else:
+                store_scan(findings, contents, repo_url.strip())
+                st.success(
+                    f"Scanned {len(contents)} file(s): {len(findings)} finding(s). "
+                    "Open the Results tab."
+                )
+
         else:
-            st.error("Upload a file or paste some code first.")
-            return
-
-        findings = scan_code(code, language)
-
-        # Ask the AI to explain and fix every finding.
-        ai_results = []
-        if findings:
-            with st.spinner(f"AI is explaining {len(findings)} finding(s)..."):
-                for finding in findings:
-                    ai_results.append(explain_and_fix(finding, code))
-
-        st.session_state.stage = "results"
-        st.session_state.code = code
-        st.session_state.language = language
-        st.session_state.filename = filename
-        st.session_state.findings = findings
-        st.session_state.ai_results = ai_results
-        st.rerun()
-
+            st.warning("Please provide some code first: upload a file, paste code or give a repo URL.")
 
 # ---------------------------------------------------------------------------
 # Page 2: results
 # ---------------------------------------------------------------------------
-def render_results_page():
+with tab_results:
     findings = st.session_state.findings
-    ai_results = st.session_state.ai_results
-    score = calculate_score(findings)
-    counts = count_severities(findings)
 
-    st.title("Scan results")
-    st.caption(f"{st.session_state.filename} · {st.session_state.language}")
-
-    # Score and severity counters at the top.
-    score_column, counts_column = st.columns([1, 2])
-    with score_column:
-        st.metric("Security score", f"{score}/100")
-        st.progress(score / 100)
-    with counts_column:
-        high_col, medium_col, low_col = st.columns(3)
-        high_col.metric("🔴 High", counts[HIGH])
-        medium_col.metric("🟠 Medium", counts[MEDIUM])
-        low_col.metric("🟡 Low", counts[LOW])
-
-    # Download the report as a text file.
-    report = build_report(
-        st.session_state.filename,
-        st.session_state.language,
-        findings,
-        ai_results,
-    )
-    st.download_button(
-        "⬇️ Download Report",
-        data=report,
-        file_name="securescan_report.txt",
-        mime="text/plain",
-    )
-
-    st.divider()
-
-    if not findings:
-        st.success("No known vulnerabilities found in this file. 🎉")
+    if findings is None:
+        st.info("No scan yet. Go to the Upload tab, add some code and click Scan.")
+    elif not findings:
+        st.success(
+            "No obvious vulnerabilities were found by the rule based scanner. "
+            "Score: 100/100. A manual review is still a good idea."
+        )
     else:
+        score = calculate_score(findings)
+        counts = count_by_severity(findings)
+
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("Security score", f"{score}/100")
+        col2.metric("High", counts["High"])
+        col3.metric("Medium", counts["Medium"])
+        col4.metric("Low", counts["Low"])
+        st.progress(score / 100)
+
+        st.download_button(
+            "⬇️ Download report (.txt)",
+            data=build_report(findings, score, st.session_state.ai_results),
+            file_name="securescan-report.txt",
+            mime="text/plain",
+        )
+
+        st.divider()
         for index, finding in enumerate(findings):
-            with st.container(border=True):
+            ai = st.session_state.ai_results.get(index, {})
+            confidence = ai.get("confidence") or finding.get("confidence", "Medium")
+            with st.expander(
+                f"{finding['severity']} · {finding['title']} "
+                f"· {finding['file']}:{finding['line']}"
+            ):
                 st.markdown(
-                    f"### {severity_badge(finding['severity'])} {finding['title']} "
-                    f"<span style='color:#888888;'>· line {finding['line']}</span>",
+                    severity_badge(finding["severity"]) + confidence_badge(confidence),
                     unsafe_allow_html=True,
                 )
-                st.code(finding["code"], language=st.session_state.language.lower())
-                st.markdown(f"**Why it's dangerous:** {finding['why']}")
-
-                ai = ai_results[index]
-                st.markdown(f"**In simple words:** {ai['explanation']}")
-                if ai.get("error"):
-                    st.caption(f"AI note: {ai['error']}")
-
-    st.divider()
-    left, right = st.columns(2)
-    with left:
-        if st.button("🛠️ View fixes", type="primary", use_container_width=True):
-            st.session_state.stage = "fixes"
-            st.rerun()
-    with right:
-        if st.button("🔄 New scan", use_container_width=True):
-            reset_scan()
-            st.rerun()
-
+                st.code(finding["code"], language=finding.get("language", "python"))
+                st.write(f"**Why is this dangerous?** {finding['why']}")
+                if ai.get("explanation"):
+                    st.write(f"**AI explanation:** {ai['explanation']}")
 
 # ---------------------------------------------------------------------------
 # Page 3: fixes
 # ---------------------------------------------------------------------------
-def render_fixes_page():
-    st.title("Fixes")
-    st.caption(
-        "Original code on the left, suggested fix on the right. "
-        "Use the copy icon in the corner of each code block."
-    )
+with tab_fixes:
+    findings = st.session_state.findings
 
-    for index, finding in enumerate(st.session_state.findings):
-        ai = st.session_state.ai_results[index]
-
-        st.markdown(
-            f"### {severity_badge(finding['severity'])} {finding['title']} "
-            f"<span style='color:#888888;'>· line {finding['line']}</span>",
-            unsafe_allow_html=True,
-        )
-
-        original_col, fixed_col = st.columns(2)
-        with original_col:
-            st.markdown("**Original**")
-            st.code(finding["code"], language=st.session_state.language.lower())
-        with fixed_col:
-            st.markdown("**Fixed**")
-            if ai["fixed_code"]:
-                st.code(ai["fixed_code"], language=st.session_state.language.lower())
-            else:
-                st.info("No automatic fix available for this finding.")
-
-        st.caption(ai["explanation"])
-        st.divider()
-
-    if st.button("← Back to results"):
-        st.session_state.stage = "results"
-        st.rerun()
-
-
-# ---------------------------------------------------------------------------
-# Sidebar (kept small: the results are the main focus)
-# ---------------------------------------------------------------------------
-with st.sidebar:
-    st.markdown("### 🛡️ SecureScan AI")
-    st.caption("Rule based scan + AI explanations for Python and JavaScript.")
-    st.divider()
-    st.markdown("**Checks**")
-    st.markdown(
-        "- SQL injection\n"
-        "- XSS\n"
-        "- Hardcoded secrets\n"
-        "- Weak cryptography\n"
-        "- Command injection\n"
-        "- Path traversal\n"
-        "- Insecure deserialization\n"
-        "- Missing authentication"
-    )
-    st.divider()
-    if os.getenv("SUBQ_API_KEY"):
-        st.success("AI is ready", icon="✅")
+    if not findings:
+        st.info("No findings to fix yet. Scan some code first.")
     else:
-        st.warning("SUBQ_API_KEY is not set", icon="⚠️")
+        if st.button("🤖 Explain & fix all findings with AI", type="primary"):
+            results = {}
+            progress = st.progress(0.0, text="Calling SubQ...")
+            for index, finding in enumerate(findings):
+                context = st.session_state.file_contents.get(finding["file"], "")
+                results[index] = explain_and_fix(finding, context)
+                progress.progress(
+                    (index + 1) / len(findings),
+                    text=f"Explained {index + 1} of {len(findings)}",
+                )
+            st.session_state.ai_results = results
+            progress.empty()
 
+        if not st.session_state.ai_results:
+            st.caption(
+                "Click the button above to let the AI triage each finding, explain "
+                "it in simple words and write a fixed version."
+            )
+        else:
+            for index, finding in enumerate(findings):
+                ai = st.session_state.ai_results.get(index)
+                if not ai:
+                    continue
 
-# ---------------------------------------------------------------------------
-# Routing
-# ---------------------------------------------------------------------------
-if "stage" not in st.session_state:
-    st.session_state.stage = "upload"
+                st.subheader(
+                    f"{index + 1}. {finding['title']} · line {finding['line']}"
+                )
+                st.markdown(
+                    severity_badge(finding["severity"])
+                    + confidence_badge(ai.get("confidence", "Low"))
+                    + f" <span class='badge' style='background:#1e293b;color:#e2e8f0;'>"
+                    f"Verdict: {ai.get('verdict', 'unknown')}</span>",
+                    unsafe_allow_html=True,
+                )
 
-if st.session_state.stage == "upload":
-    render_upload_page()
-elif st.session_state.stage == "results":
-    render_results_page()
-else:
-    render_fixes_page()
+                left, right = st.columns(2)
+                with left:
+                    st.markdown("**Original**")
+                    st.code(
+                        finding["code"],
+                        language=finding.get("language", "python"),
+                    )
+                with right:
+                    st.markdown("**Fixed**")
+                    if ai.get("fixed_code"):
+                        st.code(
+                            ai["fixed_code"],
+                            language=finding.get("language", "python"),
+                        )
+                    else:
+                        st.warning("No fixed code was returned.")
+
+                if ai.get("explanation"):
+                    st.write(f"**Explanation:** {ai['explanation']}")
+                if ai.get("attacker_story"):
+                    st.write(f"**Attacker story:** {ai['attacker_story']}")
+                if ai.get("quiz"):
+                    st.write(f"**Quick check:** {ai['quiz']}")
+                if ai.get("error"):
+                    st.caption(f"AI error: {ai['error']}")
+                st.divider()
