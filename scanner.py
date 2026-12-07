@@ -327,18 +327,19 @@ def _entropy(text):
 STRING_ASSIGN_RE = re.compile(r"\b\w+\s*=\s*['\"]([^'\"]{20,})['\"]")
 
 
-def _check_high_entropy_secrets(lines, findings):
+def _check_high_entropy_secrets(lines, findings, threshold=3.5):
     """
-    Flag long, random looking strings (AI mode).
+    Flag long, random looking strings.
 
     Keys and tokens usually have high entropy, while normal text like
-    "please enter your name" does not.
+    "please enter your name" does not. AI-code mode passes a lower
+    threshold, so it is more aggressive.
     """
     for line_number, line in enumerate(lines, start=1):
         match = STRING_ASSIGN_RE.search(line)
         if not match:
             continue
-        if _entropy(match.group(1)) >= 3.5:
+        if _entropy(match.group(1)) >= threshold:
             findings.append(
                 {
                     "type": "high-entropy-secret",
@@ -440,8 +441,8 @@ def scan_code(code, language, ai_mode=False):
 
     _check_missing_auth(lines, language, findings)
 
-    if ai_mode:
-        _check_high_entropy_secrets(lines, findings)
+    # Secrets scan runs on every scan; AI-code mode just lowers the bar.
+    _check_high_entropy_secrets(lines, findings, threshold=3.5 if ai_mode else 4.0)
 
     # Sort by line number so the results read like the file.
     findings.sort(key=lambda finding: finding["line"])
@@ -466,12 +467,19 @@ def calculate_score(findings):
 # name and version and it answers with the known vulnerabilities.
 OSV_API_URL = "https://api.osv.dev/v1/query"
 REQUIREMENT_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([0-9][^\s;#]*)")
+POETRY_NAME_RE = re.compile(r'^name\s*=\s*"([^"]+)"')
+POETRY_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"')
+JSON_VERSION_RE = re.compile(r'"version":\s*"([^"]+)"')
+
+# A lockfile can list hundreds of packages and every check is one HTTP
+# request, so we stop after this many unique packages.
+MAX_DEPENDENCY_CHECKS = 50
 
 
-def _query_osv(name, version):
+def _query_osv(name, version, ecosystem="PyPI"):
     """Ask OSV for the vulnerabilities of one package version."""
     payload = json.dumps(
-        {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
+        {"package": {"name": name, "ecosystem": ecosystem}, "version": version}
     ).encode("utf-8")
     request = urllib.request.Request(
         OSV_API_URL,
@@ -484,25 +492,96 @@ def _query_osv(name, version):
     return data.get("vulns", [])
 
 
-def scan_dependencies(requirements_text, file_name="requirements.txt"):
-    """
-    Check every pinned package in a requirements.txt against OSV.
-
-    Only lines like "flask==0.12.0" can be checked exactly. Ranges and
-    unpinned packages are skipped because we do not know the version.
-    A network error becomes one Low finding instead of crashing the scan.
-    """
-    findings = []
-    for line_number, raw_line in enumerate(requirements_text.splitlines(), start=1):
+def parse_requirements(text):
+    """Yield (name, version, line number) for pinned requirements lines."""
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         match = REQUIREMENT_RE.match(line)
-        if not match:
-            continue
-        name, version = match.group(1), match.group(2)
+        if match:
+            yield match.group(1), match.group(2), line_number
+
+
+def parse_poetry_lock(text):
+    """Yield (name, version, line number) from a poetry.lock file."""
+    name = version = None
+    block_line = 1
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if line == "[[package]]":
+            name = version = None
+            block_line = line_number
+        elif name is None:
+            match = POETRY_NAME_RE.match(line)
+            if match:
+                name = match.group(1)
+        elif version is None:
+            match = POETRY_VERSION_RE.match(line)
+            if match:
+                version = match.group(1)
+                yield name, version, block_line
+
+
+def parse_package_lock(text):
+    """Yield (name, version, line number) from a package-lock.json."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return
+
+    # First line where each version appears, as an approximate location.
+    version_lines = {}
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        match = JSON_VERSION_RE.search(line)
+        if match and match.group(1) not in version_lines:
+            version_lines[match.group(1)] = line_number
+
+    packages = data.get("packages")
+    if packages:  # lockfile version 2 and 3
+        for path, info in packages.items():
+            if not path:
+                continue  # the root project itself
+            version = info.get("version")
+            if not version:
+                continue
+            name = info.get("name") or path.split("node_modules/")[-1]
+            yield name, version, version_lines.get(version, 1)
+    else:  # old lockfile version 1
+        for name, info in data.get("dependencies", {}).items():
+            version = info.get("version")
+            if version:
+                yield name, version, version_lines.get(version, 1)
+
+
+def _scan_packages(packages, file_name, ecosystem):
+    """Check (name, version, line) tuples against OSV and build findings."""
+    findings = []
+    checked = set()
+    for name, version, line_number in packages:
+        if (name, version) in checked:
+            continue  # the same package listed twice
+        if len(checked) >= MAX_DEPENDENCY_CHECKS:
+            findings.append(
+                {
+                    "type": "dependency-scan-limit",
+                    "title": "Dependency Scan Limit Reached",
+                    "severity": LOW,
+                    "confidence": LOW,
+                    "line": line_number,
+                    "code": f"{name}=={version}",
+                    "why": (
+                        f"Only the first {MAX_DEPENDENCY_CHECKS} packages were "
+                        "checked against OSV."
+                    ),
+                    "file": file_name,
+                }
+            )
+            break
+        checked.add((name, version))
+
         try:
-            vulnerabilities = _query_osv(name, version)
+            vulnerabilities = _query_osv(name, version, ecosystem)
         except Exception as exc:  # network down, OSV unreachable...
             findings.append(
                 {
@@ -511,7 +590,7 @@ def scan_dependencies(requirements_text, file_name="requirements.txt"):
                     "severity": LOW,
                     "confidence": LOW,
                     "line": line_number,
-                    "code": line[:300],
+                    "code": f"{name}=={version}",
                     "why": f"Could not check {name} {version} against OSV: {exc}",
                     "file": file_name,
                 }
@@ -528,7 +607,7 @@ def scan_dependencies(requirements_text, file_name="requirements.txt"):
                     "severity": HIGH,
                     "confidence": HIGH,
                     "line": line_number,
-                    "code": line[:300],
+                    "code": f"{name}=={version}",
                     "why": (
                         f"{name} {version} has a known vulnerability "
                         f"({vuln_id}): {summary}"
@@ -537,6 +616,30 @@ def scan_dependencies(requirements_text, file_name="requirements.txt"):
                 }
             )
     return findings
+
+
+def scan_dependencies(requirements_text, file_name="requirements.txt"):
+    """
+    Check every pinned package in a requirements.txt against OSV.
+
+    Only lines like "flask==0.12.0" can be checked exactly. Ranges and
+    unpinned packages are skipped because we do not know the version.
+    """
+    return _scan_packages(parse_requirements(requirements_text), file_name, "PyPI")
+
+
+def scan_lockfile(text, file_name):
+    """
+    Check a poetry.lock or package-lock.json against OSV.
+
+    Returns an empty list for any other file name.
+    """
+    lower = file_name.lower()
+    if lower.endswith("poetry.lock"):
+        return _scan_packages(parse_poetry_lock(text), file_name, "PyPI")
+    if lower.endswith("package-lock.json"):
+        return _scan_packages(parse_package_lock(text), file_name, "npm")
+    return []
 
 
 # ---------------------------------------------------------------------------
