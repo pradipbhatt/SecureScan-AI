@@ -237,7 +237,7 @@ def scan_repo(repo_url, ai_mode):
 
     try:
         result = subprocess.run(
-            ["git", "clone", "--depth", "1", "--quiet", repo_url, str(repo_path)],
+            ["git", "clone", "--depth", "1", "--quiet", "--", repo_url, str(repo_path)],
             capture_output=True,
             text=True,
             timeout=120,
