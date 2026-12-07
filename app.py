@@ -410,6 +410,10 @@ with tab_results:
                 st.write(f"**Why is this dangerous?** {finding['why']}")
                 if ai.get("explanation"):
                     st.write(f"**AI explanation:** {ai['explanation']}")
+                if ai.get("attacker_story"):
+                    st.write(f"**Attacker story:** {ai['attacker_story']}")
+                if ai.get("quiz"):
+                    st.write(f"**Quick check:** {ai['quiz']}")
 
 # ---------------------------------------------------------------------------
 # Page 3: fixes
