@@ -25,7 +25,13 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from ai_explainer import build_context, explain_and_fix
-from scanner import build_sarif, calculate_score, scan_code, scan_dependencies
+from scanner import (
+    build_sarif,
+    calculate_score,
+    scan_code,
+    scan_dependencies,
+    scan_lockfile,
+)
 
 # Read a .env file from the project folder, if one exists. The SubQ key can
 # also come from the shell environment (SUBQ_API_KEY).
@@ -271,6 +277,19 @@ def scan_repo(repo_url, ai_mode):
             text = requirements_file.read_text(encoding="utf-8", errors="replace")
             contents[relative] = text
             findings.extend(scan_dependencies(text, relative))
+
+        # Lockfiles: poetry.lock and package-lock.json.
+        lockfiles = sorted(
+            set(repo_path.rglob("poetry.lock"))
+            | set(repo_path.rglob("package-lock.json"))
+        )
+        for lockfile in lockfiles:
+            if not lockfile.is_file() or SKIP_FOLDERS.intersection(lockfile.parts):
+                continue
+            relative = str(lockfile.relative_to(repo_path))
+            text = lockfile.read_text(encoding="utf-8", errors="replace")
+            contents[relative] = text
+            findings.extend(scan_lockfile(text, relative))
 
         if not files:
             return [], {}, "No .py or .js files were found in this repo."
