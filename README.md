@@ -36,7 +36,7 @@ Sources: Snyk 92/100, Semgrep 87/100, CodeQL 84/100 on AI-generated code, in 202
 
 ### Phase 1, Core scanner, commits 1-15, today
 - Build scanner.py with 8 regex rules, one commit per rule, with a test for each rule.
-- Use Bandit as a second check, not as the only check, so we catch what regex misses.
+- Use SubQ AI triage as a second check, not as the only check, so we catch what regex misses (Bandit is not used, to keep the stack to Streamlit, OpenAI and python-dotenv).
 - Result: a fast, free scanner that works offline, even without the AI.
 
 ### Phase 2, AI triage and fix, commits 16-25, today
