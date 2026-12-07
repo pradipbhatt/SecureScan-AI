@@ -12,8 +12,10 @@ Regexes are not perfect, but they catch the classic mistakes and they are
 easy to read and extend.
 """
 
+import json
 import math
 import re
+import urllib.request
 
 # Severity labels used by the app.
 HIGH = "High"
@@ -436,3 +438,83 @@ def calculate_score(findings):
     """
     score = 100 - sum(PENALTIES.get(finding["severity"], 7) for finding in findings)
     return max(score, 0)
+
+
+# ---------------------------------------------------------------------------
+# Dependency scan
+# ---------------------------------------------------------------------------
+# OSV is a free, open vulnerability database by Google. We send it a package
+# name and version and it answers with the known vulnerabilities.
+OSV_API_URL = "https://api.osv.dev/v1/query"
+REQUIREMENT_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([0-9][^\s;#]*)")
+
+
+def _query_osv(name, version):
+    """Ask OSV for the vulnerabilities of one package version."""
+    payload = json.dumps(
+        {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        OSV_API_URL,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    return data.get("vulns", [])
+
+
+def scan_dependencies(requirements_text, file_name="requirements.txt"):
+    """
+    Check every pinned package in a requirements.txt against OSV.
+
+    Only lines like "flask==0.12.0" can be checked exactly. Ranges and
+    unpinned packages are skipped because we do not know the version.
+    A network error becomes one Low finding instead of crashing the scan.
+    """
+    findings = []
+    for line_number, raw_line in enumerate(requirements_text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = REQUIREMENT_RE.match(line)
+        if not match:
+            continue
+        name, version = match.group(1), match.group(2)
+        try:
+            vulnerabilities = _query_osv(name, version)
+        except Exception as exc:  # network down, OSV unreachable...
+            findings.append(
+                {
+                    "type": "dependency-check-failed",
+                    "title": "Dependency Check Failed",
+                    "severity": LOW,
+                    "confidence": LOW,
+                    "line": line_number,
+                    "code": line[:300],
+                    "why": f"Could not check {name} {version} against OSV: {exc}",
+                    "file": file_name,
+                }
+            )
+            break  # no point asking again if the network is down
+
+        for vulnerability in vulnerabilities:
+            vuln_id = vulnerability.get("id", "unknown")
+            summary = (vulnerability.get("summary") or "known vulnerability").strip()
+            findings.append(
+                {
+                    "type": "vulnerable-dependency",
+                    "title": f"Vulnerable Dependency: {name} {version}",
+                    "severity": HIGH,
+                    "confidence": HIGH,
+                    "line": line_number,
+                    "code": line[:300],
+                    "why": (
+                        f"{name} {version} has a known vulnerability "
+                        f"({vuln_id}): {summary}"
+                    ),
+                    "file": file_name,
+                }
+            )
+    return findings
