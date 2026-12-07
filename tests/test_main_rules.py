@@ -71,4 +71,19 @@ check(
     "High",
 )
 
+# 8. Missing auth: a route without any login check.
+check(
+    """@app.route("/admin")\ndef admin():\n    return "secret"\n""",
+    "missing-auth",
+    "Medium",
+)
+
+# A route protected by login_required is not flagged...
+safe_route = '@app.route("/admin")\n@login_required\ndef admin():\n    return "secret"\n'
+assert not [f for f in scan_code(safe_route, "python") if f["type"] == "missing-auth"]
+
+# ...and public health checks are skipped too.
+health_route = '@app.route("/ping")\ndef ping():\n    return "ok"\n'
+assert not [f for f in scan_code(health_route, "python") if f["type"] == "missing-auth"]
+
 print("MAIN RULE TESTS OK")
