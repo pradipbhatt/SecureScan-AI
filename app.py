@@ -306,7 +306,9 @@ with tab_upload:
     selected_language = "Python"
 
     if source == "Upload file":
-        uploaded_file = st.file_uploader("Upload a .py or .js file", type=["py", "js"])
+        uploaded_file = st.file_uploader(
+            "Upload a .py, .js or requirements.txt file", type=["py", "js", "txt"]
+        )
     elif source == "Paste code":
         pasted_code = st.text_area(
             "Paste your code here",
@@ -329,9 +331,13 @@ with tab_upload:
     if st.button("🔍 Scan", type="primary"):
         if source == "Upload file" and uploaded_file is not None:
             code = uploaded_file.getvalue().decode("utf-8", errors="replace")
-            language = language_for_name(uploaded_file.name)
             label = uploaded_file.name
-            findings = scan_code(code, language, ai_mode=ai_mode)
+            if label.lower().endswith(".txt"):
+                # requirements.txt goes to the dependency scan instead.
+                findings = scan_dependencies(code, label)
+            else:
+                language = language_for_name(label)
+                findings = scan_code(code, language, ai_mode=ai_mode)
             store_scan(findings, {label: code}, label)
             st.success(f"Scanned {label}: {len(findings)} finding(s). Open the Results tab.")
 
