@@ -12,7 +12,7 @@ import os
 import pickle
 import sqlite3
 
-from flask import Flask, request
+from flask import Flask, render_template_string, request
 
 app = Flask(__name__)
 
@@ -54,3 +54,10 @@ def load_session(raw_data):
 def read_file():
     with open(request.args.get("path")) as handle:
         return handle.read()
+
+
+# 7. XSS: user input is rendered as raw HTML instead of being escaped.
+@app.route("/hello")
+def hello():
+    name = request.args.get("name")
+    return render_template_string("<h1>Hello " + name + "</h1>")
