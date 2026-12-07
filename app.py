@@ -22,7 +22,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from ai_explainer import explain_and_fix
-from scanner import calculate_score, scan_code
+from scanner import calculate_score, scan_code, scan_dependencies
 
 # Read a .env file from the project folder, if one exists. The SubQ key can
 # also come from the shell environment (SUBQ_API_KEY).
@@ -219,6 +219,17 @@ def scan_repo(repo_url, ai_mode):
                 finding["file"] = relative
                 finding["language"] = language
                 findings.append(finding)
+
+        # Dependency scan: check requirements.txt files against OSV.
+        for requirements_file in sorted(repo_path.rglob("requirements.txt")):
+            if not requirements_file.is_file():
+                continue
+            if SKIP_FOLDERS.intersection(requirements_file.parts):
+                continue
+            relative = str(requirements_file.relative_to(repo_path))
+            text = requirements_file.read_text(encoding="utf-8", errors="replace")
+            contents[relative] = text
+            findings.extend(scan_dependencies(text, relative))
 
         if not files:
             return [], {}, "No .py or .js files were found in this repo."
