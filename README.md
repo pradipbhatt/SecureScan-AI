@@ -128,3 +128,19 @@ Break the build into small, clear commits, 40 in total for today, for example:
 - 36 to 40: README update, demo, bug fixes, final test, GitHub push
 
 Each commit must be small, with a clear message, for example: `feat: add SQL injection rule to scanner.py`
+
+## Demo, 2 minutes
+
+1. Start the app: `streamlit run app.py`
+2. Open http://localhost:8501, choose "Paste code", paste `test_vulnerable.py`, click Scan.
+3. Results: 8 findings (5 High, 3 Medium), score 4/100. The `/ping` health check is not flagged.
+4. Fixes tab: click "Explain & fix all findings with AI" to get an explanation, attacker story, quiz and fixed code for each finding.
+5. Download the report as a text file from the Results tab.
+
+## Limitations
+
+- Regex rules are fast but shallow: they find patterns, not real data flow. Cross-file tracing gives the LLM related context, it is not a full static analysis engine.
+- Missing-auth is a heuristic (route plus nearby auth hints), so it is Low confidence and shows as "Needs review" after AI triage.
+- Dependency scan only checks pinned `name==version` lines in requirements.txt against OSV, and needs network access.
+- The AI can be wrong: verdicts and fixes are suggestions, read them before copying.
+- Python and JavaScript only, no database, findings are kept in memory for the session.
