@@ -537,3 +537,85 @@ def scan_dependencies(requirements_text, file_name="requirements.txt"):
                 }
             )
     return findings
+
+
+# ---------------------------------------------------------------------------
+# SARIF export
+# ---------------------------------------------------------------------------
+# SARIF is the JSON format that GitHub code scanning, CI tools and IDEs read.
+SARIF_LEVELS = {HIGH: "error", MEDIUM: "warning", LOW: "note"}
+SARIF_SECURITY_SEVERITY = {HIGH: "8.0", MEDIUM: "5.0", LOW: "2.0"}
+
+
+def build_sarif(findings, ai_results=None):
+    """
+    Turn findings into a SARIF 2.1.0 report (as a JSON string).
+
+    ai_results is the optional {index: ai answer} dict from the app; when an
+    AI explanation exists it becomes the result message.
+    """
+    ai_results = ai_results or {}
+    rules = {}
+    results = []
+
+    for index, finding in enumerate(findings):
+        ai = ai_results.get(index, {})
+        rule_id = finding["type"]
+        rules.setdefault(
+            rule_id,
+            {
+                "id": rule_id,
+                "name": finding["title"],
+                "shortDescription": {"text": finding["why"]},
+                "properties": {
+                    "security-severity": SARIF_SECURITY_SEVERITY.get(
+                        finding["severity"], "5.0"
+                    )
+                },
+            },
+        )
+
+        message = finding["why"]
+        if ai.get("explanation"):
+            message = f"{finding['title']}: {ai['explanation']}"
+
+        results.append(
+            {
+                "ruleId": rule_id,
+                "level": SARIF_LEVELS.get(finding["severity"], "warning"),
+                "message": {"text": message},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {
+                                "uri": finding.get("file") or "unknown"
+                            },
+                            "region": {"startLine": max(1, int(finding["line"]))},
+                        }
+                    }
+                ],
+                "properties": {
+                    "severity": finding["severity"],
+                    "confidence": ai.get("confidence")
+                    or finding.get("confidence", MEDIUM),
+                },
+            }
+        )
+
+    report = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "SecureScan AI",
+                        "informationUri": "https://github.com/pradipbhatt/SecureScan-AI",
+                        "rules": list(rules.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(report, indent=2)
