@@ -141,6 +141,7 @@ Each commit must be small, with a clear message, for example: `feat: add SQL inj
 
 - Regex rules are fast but shallow: they find patterns, not real data flow. Cross-file tracing gives the LLM related context, it is not a full static analysis engine.
 - Missing-auth is a heuristic (route plus nearby auth hints), so it is Low confidence and shows as "Needs review" after AI triage.
-- Dependency scan only checks pinned `name==version` lines in requirements.txt against OSV, and needs network access.
+- Dependency scan checks pinned `requirements.txt` lines plus `poetry.lock` and `package-lock.json` against OSV, and needs network access. At most 50 packages per file are checked.
+- The secrets entropy check runs on every scan, but AI-code mode lowers its threshold, so it is more aggressive there.
 - The AI can be wrong: verdicts and fixes are suggestions, read them before copying.
 - Python and JavaScript only, no database, findings are kept in memory for the session.
