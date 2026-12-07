@@ -29,4 +29,11 @@ check(
     "High",
 )
 
+# 2. XSS: a template is built from untrusted text.
+check(
+    """return render_template_string(page)\n""",
+    "xss",
+    "High",
+)
+
 print("MAIN RULE TESTS OK")
