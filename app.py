@@ -443,17 +443,23 @@ with tab_fixes:
         st.info("No findings to fix yet. Scan some code first.")
     else:
         if st.button("🤖 Explain & fix all findings with AI", type="primary"):
-            results = {}
-            progress = st.progress(0.0, text="Calling SubQ...")
-            for index, finding in enumerate(findings):
-                context = build_context(finding, st.session_state.file_contents)
-                results[index] = explain_and_fix(finding, context)
-                progress.progress(
-                    (index + 1) / len(findings),
-                    text=f"Explained {index + 1} of {len(findings)}",
+            if not os.getenv("SUBQ_API_KEY"):
+                st.warning(
+                    "SUBQ_API_KEY is not set. Run `source ~/.config/subq/env`, "
+                    "or add it to a .env file in this folder."
                 )
-            st.session_state.ai_results = results
-            progress.empty()
+            else:
+                results = {}
+                progress = st.progress(0.0, text="Calling SubQ...")
+                for index, finding in enumerate(findings):
+                    context = build_context(finding, st.session_state.file_contents)
+                    results[index] = explain_and_fix(finding, context)
+                    progress.progress(
+                        (index + 1) / len(findings),
+                        text=f"Explained {index + 1} of {len(findings)}",
+                    )
+                st.session_state.ai_results = results
+                progress.empty()
 
         if not st.session_state.ai_results:
             st.caption(
