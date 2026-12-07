@@ -1,10 +1,10 @@
 """
 test_vulnerable.py
 ------------------
-Intentionally insecure code used to test SecureScan AI.
+Deliberately insecure code used to test SecureScan AI.
 
-DO NOT RUN THIS FILE. It only exists so the scanner has something to find.
-Each block below contains a known vulnerability, marked with a comment.
+Every problem in this file is on purpose. Never use this code for
+anything real - it exists only so the scanner has something to find.
 """
 
 import hashlib
@@ -12,52 +12,45 @@ import os
 import pickle
 import sqlite3
 
-from flask import Flask, request, send_file
+from flask import Flask, request
 
 app = Flask(__name__)
 
-# 1. Hardcoded password and API key
-DB_PASSWORD = "admin123"
-API_KEY = "sk-live-1234567890abcdef"
+
+# 1. SQL injection: user input is pasted into the query with an f-string.
+@app.route("/user")
+def get_user():
+    username = request.args.get("username")
+    connection = sqlite3.connect("app.db")
+    cursor = connection.cursor()
+    cursor.execute(f"SELECT * FROM users WHERE name = '{username}'")
+    return str(cursor.fetchone())
 
 
-def get_user(username):
-    conn = sqlite3.connect("users.db")
-    cursor = conn.cursor()
-    # 2. SQL injection: user input inside an f-string query
-    cursor.execute(f"SELECT * FROM users WHERE username = '{username}'")
-    return cursor.fetchall()
+# 2. Hardcoded password: the admin password is written in the source code.
+ADMIN_PASSWORD = "admin123"
 
 
+# 3. Command injection: user input goes straight into a shell command.
 @app.route("/ping")
-def ping():
-    host = request.args.get("host", "127.0.0.1")
-    # 3. Command injection: user input passed to the shell
-    os.system("ping -c 1 " + host)
-    return "pinged"
+def ping_host():
+    host = request.args.get("host")
+    os.system(f"ping -c 1 {host}")
+    return "done"
 
 
-@app.route("/download")
-def download():
-    # 4. Path traversal: the file name comes straight from the user
-    return send_file(os.path.join("/srv/files", request.args.get("file")))
-
-
+# 4. Weak cryptography: MD5 is broken and must not be used for passwords.
 def hash_password(password):
-    # 5. Weak crypto: MD5 is broken
     return hashlib.md5(password.encode()).hexdigest()
 
 
-def load_session(data):
-    # 6. Insecure deserialization: pickle can execute code
-    return pickle.loads(data)
+# 5. Insecure deserialization: pickle can execute arbitrary code.
+def load_session(raw_data):
+    return pickle.loads(raw_data)
 
 
-@app.route("/admin")
-def admin_panel():
-    # 7. Missing authentication: no login check on this route
-    return "secret admin panel"
-
-
-if __name__ == "__main__":
-    app.run(debug=True)
+# 6. Path traversal: the file path comes straight from the user.
+@app.route("/file")
+def read_file():
+    with open(request.args.get("path")) as handle:
+        return handle.read()
