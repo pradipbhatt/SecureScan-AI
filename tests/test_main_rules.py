@@ -36,4 +36,11 @@ check(
     "High",
 )
 
+# 3. Hardcoded secret: a password written in the source.
+check(
+    """password = "admin123"\n""",
+    "hardcoded-secret",
+    "High",
+)
+
 print("MAIN RULE TESTS OK")
