@@ -116,6 +116,42 @@ def code_context_html(code, line_number, radius=2):
     )
 
 
+def finding_status(ai):
+    """
+    Short triage label, the way enterprise scanners show it.
+
+    Before the AI runs we say "Pending AI review". After it runs we trust
+    the verdict, but a Low confidence answer becomes "Needs review"
+    instead of being hidden or blindly trusted.
+    """
+    if not ai:
+        return "Pending AI review"
+    verdict = ai.get("verdict", "unknown")
+    confidence = ai.get("confidence", "Low")
+    if verdict == "false_positive":
+        return "Likely false positive"
+    if confidence == "Low":
+        return "Needs review"
+    if verdict == "real":
+        return "Confirmed"
+    return "Needs review"
+
+
+def status_badge(status):
+    """Coloured HTML badge for the triage status."""
+    colors = {
+        "Confirmed": ("#dc2626", "#ffffff"),
+        "Likely false positive": ("#16a34a", "#ffffff"),
+        "Needs review": ("#7c3aed", "#ffffff"),
+        "Pending AI review": ("#334155", "#e2e8f0"),
+    }
+    background, text = colors.get(status, ("#334155", "#ffffff"))
+    return (
+        f"<span class='badge' style='background:{background};color:{text};'>"
+        f"{status}</span>"
+    )
+
+
 def count_by_severity(findings):
     """Count findings per severity, always with all three keys."""
     counts = {"High": 0, "Medium": 0, "Low": 0}
@@ -215,6 +251,7 @@ def build_report(findings, score, ai_results):
             f"   Code:       {finding['code']}",
             f"   Why:        {finding['why']}",
             f"   Confidence: {confidence}",
+            f"   Status:     {finding_status(ai)}",
         ]
         if ai.get("verdict"):
             lines.append(f"   AI verdict: {ai['verdict']}")
@@ -344,7 +381,9 @@ with tab_results:
                 f"· {finding['file']}:{finding['line']}"
             ):
                 st.markdown(
-                    severity_badge(finding["severity"]) + confidence_badge(confidence),
+                    severity_badge(finding["severity"])
+                    + confidence_badge(confidence)
+                    + status_badge(finding_status(ai)),
                     unsafe_allow_html=True,
                 )
                 source = st.session_state.file_contents.get(finding["file"], "")
@@ -395,8 +434,7 @@ with tab_fixes:
                 st.markdown(
                     severity_badge(finding["severity"])
                     + confidence_badge(ai.get("confidence", "Low"))
-                    + f" <span class='badge' style='background:#1e293b;color:#e2e8f0;'>"
-                    f"Verdict: {ai.get('verdict', 'unknown')}</span>",
+                    + status_badge(finding_status(ai)),
                     unsafe_allow_html=True,
                 )
 
