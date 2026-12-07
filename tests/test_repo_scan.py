@@ -20,7 +20,7 @@ at = AppTest.from_file(str(PROJECT / "app.py"), default_timeout=180)
 at.run()
 assert not at.exception, at.exception
 
-at.radio[0].set_value("GitHub repo URL").run()
+at.radio[0].set_value("GitHub").run()
 at.text_input[0].set_value(REPO_URL)
 at.button[0].click().run()
 assert not at.exception, at.exception

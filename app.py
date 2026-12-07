@@ -11,10 +11,13 @@ Pages (tabs):
 """
 
 import html
+import json
 import os
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -170,6 +173,38 @@ def language_for_name(name):
     return "javascript" if name.lower().endswith(".js") else "python"
 
 
+GITHUB_API = "https://api.github.com"
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def list_public_repos(username):
+    """
+    Return (repos, error) for a GitHub username.
+
+    Uses the public GitHub API, no token needed. The answer is cached for
+    5 minutes so reruns do not hit the rate limit.
+    """
+    url = f"{GITHUB_API}/users/{username}/repos?per_page=100&sort=updated"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "SecureScan-AI",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode("utf-8")), None
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return [], f"GitHub user '{username}' was not found."
+        if exc.code == 403:
+            return [], "GitHub API rate limit reached. Paste the repo URL instead."
+        return [], f"GitHub API error: HTTP {exc.code}"
+    except Exception as exc:  # network down...
+        return [], f"Could not reach GitHub: {exc}"
+
+
 def store_scan(findings, contents, label):
     """Save one scan in the session so the Results and Fixes tabs can use it."""
     for finding in findings:
@@ -219,6 +254,12 @@ def scan_repo(repo_url, ai_mode):
                 finding["file"] = relative
                 finding["language"] = language
                 findings.append(finding)
+
+        if len(files) > MAX_REPO_FILES:
+            st.warning(
+                f"This repo has {len(files)} Python/JavaScript files; only "
+                f"the first {MAX_REPO_FILES} were scanned."
+            )
 
         # Dependency scan: check requirements.txt files against OSV.
         for requirements_file in sorted(repo_path.rglob("requirements.txt")):
@@ -296,7 +337,7 @@ tab_upload, tab_results, tab_fixes = st.tabs(["1 · Upload", "2 · Results", "3 
 with tab_upload:
     source = st.radio(
         "Where does the code come from?",
-        ["Upload file", "Paste code", "GitHub repo URL"],
+        ["Upload file", "Paste code", "GitHub"],
         horizontal=True,
     )
 
@@ -317,10 +358,39 @@ with tab_upload:
         )
         selected_language = st.selectbox("Language", ["Python", "JavaScript"])
     else:
-        repo_url = st.text_input(
-            "GitHub repo URL",
-            placeholder="https://github.com/user/repo",
+        target = st.text_input(
+            "GitHub username or repo URL",
+            placeholder="pradipbhatt or https://github.com/user/repo",
         )
+        if target.strip():
+            target = target.strip()
+            if target.startswith("http"):
+                repo_url = target
+            elif "/" in target:
+                # "owner/repo" shorthand.
+                repo_url = f"https://github.com/{target}"
+            else:
+                # Just a username: let the user pick one of the public repos.
+                repos, error = list_public_repos(target)
+                if error:
+                    st.error(error)
+                elif not repos:
+                    st.info(f"{target} has no public repos.")
+                else:
+                    labels = {
+                        repo["full_name"]: (
+                            f"{repo['name']} · ★ {repo['stargazers_count']}"
+                            f" · {repo['description'] or 'no description'}"
+                        )
+                        for repo in repos
+                    }
+                    choice = st.selectbox(
+                        f"Public repos of {target} ({len(repos)})",
+                        list(labels),
+                        format_func=labels.get,
+                    )
+                    repo_url = f"https://github.com/{choice}"
+                    st.caption(f"Will scan: {repo_url}")
 
     ai_mode = st.checkbox(
         "This code was written by AI (enables stricter rules)",
@@ -348,7 +418,7 @@ with tab_upload:
             store_scan(findings, {label: pasted_code}, label)
             st.success(f"Scanned pasted code: {len(findings)} finding(s). Open the Results tab.")
 
-        elif source == "GitHub repo URL" and repo_url.strip():
+        elif source == "GitHub" and repo_url.strip():
             with st.spinner("Cloning and scanning the repo..."):
                 findings, contents, error = scan_repo(repo_url.strip(), ai_mode)
             if error:
@@ -386,6 +456,7 @@ with tab_results:
         col3.metric("Medium", counts["Medium"])
         col4.metric("Low", counts["Low"])
         st.progress(score / 100)
+        st.caption(f"Scope: {st.session_state.scan_label}")
 
         # After AI triage, say how many findings still need a human look.
         needs_review = sum(
