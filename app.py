@@ -294,8 +294,8 @@ def scan_repo(repo_url, ai_mode):
             contents[relative] = text
             findings.extend(scan_lockfile(text, relative))
 
-        if not files:
-            return [], {}, "No .py or .js files were found in this repo."
+        if not contents:
+            return [], {}, "No .py, .js or dependency files were found in this repo."
         return findings, contents, None
     except subprocess.TimeoutExpired:
         return [], {}, "git clone took too long (120 seconds)."
